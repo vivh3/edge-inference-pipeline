@@ -13,7 +13,7 @@ setup(
     install_requires=["setuptools"],
     zip_safe=True,
     maintainer="vivh3",
-    maintainer_email="vivsterhuang@gmail.com",
+    maintainer_email="12467999+vivh3@users.noreply.github.com",
     description="Thin ROS 2 wrappers over the stdlib-only perception core.",
     license="MIT",
     entry_points={
