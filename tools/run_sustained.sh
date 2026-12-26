@@ -110,7 +110,7 @@ once the numbers have been read."
     if [ "$PUSH" = "1" ]; then
         for delay in 0 2 4 8 16; do
             [ "$delay" = "0" ] || sleep "$delay"
-            if git -C "$REPO" push -u origin claude/edge-multimodal-robotics-wbb4z9; then
+            if git -C "$REPO" push -u origin main; then
                 echo "== pushed"
                 break
             fi
