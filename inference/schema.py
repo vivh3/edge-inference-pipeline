@@ -151,7 +151,7 @@ def _semantically_usable(path_status: str, location: str) -> Optional[str]:
 
     Values that are legal on their own can still combine into an answer a
     consumer can't act on. These three rules are the whole check, and they are
-    stated in the README so a reviewer can disagree with them.
+    stated in docs/ARCHITECTURE.md so a reviewer can disagree with them.
     """
     if path_status == "blocked" and location in ("none", "unknown"):
         return "path_status=blocked with no obstacle location"

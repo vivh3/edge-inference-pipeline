@@ -581,8 +581,7 @@ taxonomy, the loss accounting and a bottleneck investigation whose prediction
 held already support that, and a 20% faster prefill wouldn't strengthen any of
 it.
 
-This is the Day 10 rule in practice: the investigation is compelling, and the
-remaining time is better spent on communication. I'm writing it down because
+I stopped here on purpose, and I'm writing it down because
 "we ran out of time" and "we decided not to" look identical in a repository.
 
 ### Step 6: re-measure, identical methodology
@@ -611,9 +610,3 @@ The two power figures differ because they measure different things.
 `telemetry_node` reads the INA3221 `VDD_IN` rail once per published record,
 while tegrastats averages over its own interval including the idle gaps. I
 recorded both, because picking one would hide the difference.
-
-## Day 10 rule
-
-If the system runs and the bottleneck investigation is compelling, **stop
-engineering.** The remaining days are better spent on communication than on
-another optimisation.

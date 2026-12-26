@@ -131,9 +131,9 @@ jtop
 
 Confirm before continuing:
 
-- [ ] power rails readable
-- [ ] GPU clock readable
-- [ ] memory total and used readable
+- power rails readable
+- GPU clock readable
+- memory total and used readable
 
 Note the idle memory figure. GPU allocations come out of the same pool as the
 OS, and there is no separate VRAM. Measured on this board, out of 7619 MB
@@ -220,14 +220,8 @@ for this and tells you.
 Do this before touching a model or a camera. It takes two minutes and saves
 you from wondering later whether a problem is the board or your code.
 
-While the repository is private, clone over SSH. GitHub doesn't accept
-password authentication for git, so the HTTPS URL only prompts and fails:
-
 ```bash
-ssh-keygen -t ed25519            # then add ~/.ssh/id_ed25519.pub at github.com/settings/keys
-ssh -T git@github.com            # expect "Hi <user>! You've successfully authenticated"
-
-git clone git@github.com:vivh3/edge-inference-pipeline.git
+git clone https://github.com/vivh3/edge-inference-pipeline.git
 cd edge-inference-pipeline
 
 sudo apt install -y python3-pytest     # the only dependency, and only to run the tests
@@ -419,8 +413,7 @@ its own doesn't reproduce it, and the file explains why.
 
 ## 8. Choose a model
 
-Filter the candidates first, then measure. The project explainer has the full
-reasoning; this is the short version:
+Filter the candidates first, then measure:
 
 - Open weights, **permissive licence** (Apache-2.0 or MIT are unambiguous)
 - Loadable through `AutoProcessor` / `AutoModelForImageTextToText`
@@ -586,17 +579,17 @@ If getting it requires invasive instrumentation, skip it.
 
 ## 10. Gate 1 exit criteria
 
-Gate 1 is done when all five hold:
+Gate 1 is done when all five hold. On this board they all do:
 
-- [ ] `jtop` reads power, clocks and memory
-- [ ] One power profile selected and written down
-- [ ] Effective camera fps measured
-- [ ] The **probe set** clears `inference.schema.validate` at a rate you can
+- [x] `jtop` reads power, clocks and memory
+- [x] One power profile selected and written down
+- [x] Effective camera fps measured
+- [x] The **probe set** clears `inference.schema.validate` at a rate you can
       state. Use the actual validator, since plausible-looking text doesn't
       count, and measure across varied frames. One image isn't a gate: the
       500M candidate here would have passed on a lucky frame while returning
       the same answer to every scene.
-- [ ] Baseline latency and real memory headroom recorded
+- [x] Baseline latency and real memory headroom recorded
 
 Then fill in the tables above, commit `results/baseline/`, and stop. Gate 1
 doesn't include tuning, ROS or the pipeline.
