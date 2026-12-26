@@ -1,30 +1,29 @@
-"""telemetry_node: persist the published contract to disk as it arrives.
+"""telemetry_node: write published records to disk as they arrive.
 
-A consumer that records rather than acts. It subscribes to the results topic,
-writes one CSV row per record and a summary JSON on an interval, and counts
-what it could not parse.
+It subscribes to the results topic, writes one CSV row per record and a summary
+JSON on an interval, and counts what it couldn't parse.
 
-**Reliability is the opposite of the frames topic, deliberately.** `frames`
-is BEST_EFFORT because a stale frame has negative value: losing one is the
-design. Here a lost record would silently remove a sample from the very
-distribution being measured, biasing it toward whatever the middleware happens
-to keep. So this subscriber is RELIABLE with a deep queue. Results arrive
-every six seconds against a queue of 100, so reliability costs nothing.
+**Reliability is deliberately the opposite of the frames topic.** `frames` is
+BEST_EFFORT because a stale frame has negative value, so losing one is fine.
+Here a lost record would silently remove a sample from the distribution being
+measured and bias it toward whatever the middleware happens to keep, so this
+subscriber is RELIABLE with a deep queue. Results arrive every six seconds
+against a queue of 100, so reliability costs nothing.
 
-**Rows are written and flushed as they arrive.** The measurement this node
-exists for is a ten-minute sustained run, and a run that dies at minute nine
-should still have nine minutes of data. Buffering in memory until shutdown
-would trade the whole measurement against a tidier write path.
+**Rows are written and flushed as they arrive.** This node exists to measure a
+ten-minute sustained run, and a run that dies at minute nine should still have
+nine minutes of data. Buffering in memory until shutdown would put the whole
+measurement at risk.
 
-**Resource figures are the system-wide ones only.** `system_available_mb` and
+**Only system-wide resource figures are recorded.** `system_available_mb` and
 power come from `/proc` and `/sys` and are the same from any process on the
-board. This node's own RSS is not the inference process's and is not recorded,
-because a column named `rss_mb` filled from the wrong process is worse than no
+board. This node's own RSS isn't the inference process's, so it isn't recorded,
+because an `rss_mb` column filled from the wrong process would be worse than no
 column.
 
 **`semantic` is untrusted.** It is whatever the model produced, and the
-validator may have replaced it with the unknown-state fallback. Fields are
-read with `.get` and coerced to `str`; nothing here assumes a shape.
+validator may have replaced it with the unknown-state fallback. Fields are read
+with `.get` and coerced to `str`, and nothing here assumes a shape.
 """
 
 from __future__ import annotations
@@ -48,8 +47,8 @@ from telemetry.metrics import (
 
 PARAMETERS = {
     "results_topic": "perception",
-    # Relative to the working directory. The absolute path is logged at
-    # startup so there is no guessing which one got written.
+    # Relative to the working directory. The absolute path is logged at startup
+    # so it's clear which one was written.
     "out_dir": "results/sustained",
     "csv_name": "results.csv",
     "summary_name": "summary.json",
@@ -68,9 +67,9 @@ RESULTS_QOS = QoSProfile(
     durability=DurabilityPolicy.VOLATILE,
 )
 
-# `Failure.NONE.value`, spelled out rather than imported so the node keeps no
-# dependency on the enum. Counting any non-empty failure string as a failure
-# reported {"none": 96} for a run where nothing failed.
+# `Failure.NONE.value`, spelled out so the node doesn't depend on the enum.
+# Counting any non-empty failure string as a failure reported {"none": 96} for
+# a run where nothing failed.
 NO_FAILURE = "none"
 
 FIELDS = [
@@ -90,14 +89,14 @@ FIELDS = [
     "post_processing",
     "result_age",
     # capture -> this subscriber. result_age ends at publish inside the
-    # inference process; a consumer waits for the hop back as well, and the
-    # project claims result_age is "what a consumer experiences". This is the
-    # column that checks the claim.
+    # inference process, but a consumer also waits for the hop back. The
+    # project claims result_age is "what a consumer experiences", and this
+    # column checks that.
     "consumer_age",
     "ok",
     "failure",
-    # Why validation rejected it. Without this the CSV says 96 records failed
-    # and gives no way to tell which of the six ways, or on what.
+    # Why validation rejected it. Without this the CSV would say 96 records
+    # failed without showing which of the six ways, or on what.
     "detail",
     "extracted",
     "path_status",
@@ -109,7 +108,8 @@ FIELDS = [
 
 def _optional(value) -> Optional[float]:
     """A missing split stays missing. A zero would read as "the CPU phase is
-    free", which is the opposite of what an absent measurement means."""
+    free", when in fact nobody measured it.
+    """
     return None if value is None else round(float(value), 6)
 
 
@@ -138,8 +138,9 @@ def row_from_record(record: dict, received_ts: float) -> dict:
         "result_age": round(publish - capture, 6),
         "consumer_age": round(received_ts - capture, 6),
         "ok": bool(validation.get("ok", False)),
-        # The contract's own value, not a re-encoding: a passing record says
-        # "none", which is a failure *name*, not an absence of one.
+        # The contract's own value, passed through unchanged. A passing record
+        # says "none", which is the name of a failure value and doesn't mean
+        # the field is absent.
         "failure": str(validation.get("failure") or NO_FAILURE),
         "detail": str(validation.get("detail") or ""),
         "extracted": bool(validation.get("extracted", False)),
@@ -152,7 +153,7 @@ def window_p50(rows: list, seconds: float, last: bool) -> Optional[float]:
     """result age p50 over the first or last `seconds` of received records.
 
     The budget's sustained-load row is "p50 within 10% first minute vs last",
-    which needs the two ends compared rather than the whole run averaged.
+    so this compares the two ends instead of averaging the whole run.
     """
     if not rows:
         return None
@@ -183,8 +184,8 @@ DISTRIBUTIONS = (
     "power_w",
 )
 
-# Below this many samples nearest-rank p99 is the maximum, and naming the
-# slowest record a tail statistic is how one hiccup becomes the headline.
+# Below this many samples nearest-rank p99 is the maximum, and reporting that
+# would let one hiccup become the headline.
 P99_MIN_SAMPLES = 100
 
 
@@ -261,14 +262,14 @@ class TelemetryNode(Node):
             record = json.loads(message.data)
             row = row_from_record(record, received_ts)
         except (ValueError, KeyError, TypeError) as exc:
-            # A consumer that crashes on a malformed record is a consumer that
-            # loses the rest of the run. Count it and carry on.
+            # Crashing on a malformed record would lose the rest of the run, so
+            # count it and carry on.
             self.unparseable += 1
             self.get_logger().warn(f"unparseable record ({exc}); counted, not fatal")
             return
 
-        # Sampled here rather than on the inference worker, where two
-        # syscall-heavy reads between frames land on the next frame's queue age.
+        # Sampled here because on the inference worker, two syscall-heavy reads
+        # between frames would add to the next frame's queue age.
         row["system_available_mb"] = round(read_system_available_bytes() / 1e6, 1)
         row["power_w"] = round(read_jetson_power_w(), 2)
 

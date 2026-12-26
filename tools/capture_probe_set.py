@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """Capture the probe set used to compare candidate models.
 
-Frames come through `WebcamSource`, the same path live frames take, at the
-same negotiated format. A set shot on a phone would compare models on pictures
-the pipeline never sees: different sensor, resolution, JPEG encoder and colour
-handling. The set exists to predict behaviour on this camera.
+Frames come through `WebcamSource`, the same path live frames take, at the same
+negotiated format. A set shot on a phone would compare models on pictures the
+pipeline never sees, with a different sensor, resolution, JPEG encoder and
+colour handling. The set is there to predict behaviour on this camera.
 
-Mean brightness is recorded per frame because an unusable set is cheap to
-catch here and expensive to discover after a model comparison. A blown-out or
-near-black frame tells you about the lighting, not the model.
+Mean brightness is recorded per frame because an unusable set is cheap to catch
+here and expensive to discover after a model comparison. A blown-out or
+near-black frame tells you more about the lighting than the model.
 
     python3 tools/capture_probe_set.py --count 20 --interval 4
 
-Move the camera, or the scene, between shots. Mix the obvious against the
-genuinely ambiguous: a clear hallway, a doorway, a bag on the floor, a dark
-room, a blank wall. Twenty easy frames distinguish nothing.
+Move the camera or the scene between shots, and mix obvious scenes with
+ambiguous ones: a clear hallway, a doorway, a bag on the floor, a dark room, a
+blank wall. Twenty easy frames won't tell two models apart.
 """
 
 from __future__ import annotations

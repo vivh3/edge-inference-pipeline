@@ -1,17 +1,16 @@
 """Admission policies: what happens to a frame between capture and inference.
 
-Admission and drop policy, not backpressure. Backpressure slows the producer;
-a camera cannot be slowed, so the only lever is which frames to admit and
-which to discard.
+Backpressure would slow the producer, but a camera can't be slowed, so all we
+can do is choose which frames to admit and which to discard.
 
-Three policies, so the choice can be defended with measurements:
+There are three policies, so the choice can be backed by measurements:
 
-  LatestFrameBuffer   capacity 1, newest wins. The design choice.
+  LatestFrameBuffer   capacity 1, newest wins. The one the design uses.
   BoundedFifo(n)      classic tail-drop queue. The realistic alternative.
   UnboundedFifo       never drops. A deliberately pathological baseline.
 
-One shared interface, so an experiment swaps between them with nothing else
-changing.
+They share one interface, so an experiment can swap them without changing
+anything else.
 """
 
 from __future__ import annotations
@@ -99,9 +98,9 @@ class AdmissionPolicy:
     def depth(self) -> int:
         """For the FIFO baselines only.
 
-        Not a reported metric: in a one-slot buffer it is 0 or 1 and says
-        nothing. Queue age is the informative quantity, and it is measured on
-        the record itself.
+        This isn't a reported metric, because in a one-slot buffer it is always
+        0 or 1. Queue age is the useful quantity, and it is measured on the
+        record itself.
         """
         with self._lock:
             return len(self._q)
@@ -116,13 +115,13 @@ class AdmissionPolicy:
 class LatestFrameBuffer(AdmissionPolicy):
     """Capacity-1 overwrite buffer. A newer frame displaces an older one.
 
-    A stale frame has negative value here: the consumer cannot tell a
+    A stale frame has negative value here. The consumer can't tell a
     3-second-old view from a current one by reading the semantics, so a
     confidently wrong old answer is worse than none.
 
-    The cost is that result age stays near one service time plus one
-    inter-frame interval, and drop rate rises with the overload ratio. The
-    drops are the design working, so drop rate is a headline number.
+    Result age stays near one service time plus one inter-frame interval, and
+    the drop rate rises with the overload ratio. The drops are intended, so
+    drop rate is reported as a headline number.
     """
 
     name = "latest"
@@ -144,14 +143,14 @@ class LatestFrameBuffer(AdmissionPolicy):
 class BoundedFifo(AdmissionPolicy):
     """Tail-drop FIFO: when full, the incoming frame is discarded.
 
-    The honest comparison for latest-frame. It drops too, so result age
-    saturates instead of growing without bound: near (capacity + 1) x service
-    time, since a frame admitted to a full queue waits behind `capacity`
+    This is the fair comparison for latest-frame. It also drops frames, so
+    result age saturates near (capacity + 1) x service time instead of growing
+    without bound: a frame admitted to a full queue waits behind `capacity`
     others and then pays for its own inference. Both policies drop at similar
-    rates, so what separates them is which frames survive.
+    rates, and the difference is which frames survive.
 
-    Dropping the oldest instead converges on latest-frame as capacity falls to
-    1. Not implemented: it adds a variant without adding an argument.
+    Dropping the oldest frame would converge on latest-frame as capacity falls
+    to 1. It isn't implemented because it wouldn't add to the argument.
     """
 
     name = "fifo_bounded"
@@ -174,9 +173,8 @@ class BoundedFifo(AdmissionPolicy):
 class UnboundedFifo(AdmissionPolicy):
     """Never drops. A pathological baseline, labelled as one.
 
-    The only configuration where "result age grows without bound" is literally
-    true, so the claim attaches where it holds rather than to queueing in
-    general. Memory grows without bound too; do not run it long.
+    This is the only configuration where "result age grows without bound" is
+    literally true. Memory grows without bound too, so don't run it for long.
     """
 
     name = "fifo_unbounded"

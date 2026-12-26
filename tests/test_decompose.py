@@ -1,9 +1,9 @@
 """Separating prefill from decode with two baselines.
 
-The arithmetic is three lines; the guards are the point. A decomposition over
-two runs that differ in anything but output length is not a decomposition, and
-this project has already published a 25% discrepancy that turned out to be a
-baseline measured on 640x480 compared against a 448x448 pipeline.
+The arithmetic is three lines, so these tests mostly cover the guards. The
+decomposition is only valid if the two runs differ in nothing but output
+length, and this project has already published a 25% discrepancy that turned
+out to be a baseline measured on 640x480 compared against a 448x448 pipeline.
 """
 
 import importlib.util
@@ -119,7 +119,7 @@ def test_equal_token_counts_cannot_separate_anything(tmp_path):
 # --------------------------------------------------------------------------
 # Fitting more than two points
 #
-# Two points fit a line exactly, so a two-point estimate cannot be checked.
+# Two points fit a line exactly, so a two-point estimate can't be checked.
 # The first three real runs had pairwise slopes of 73, 89 and 97 ms per token
 # against a three-point fit of 90 ms with residuals under 10 ms. Two of the
 # three pairs would have been off by 15% and looked authoritative.
@@ -156,8 +156,8 @@ def test_the_fit_is_not_just_the_first_and_last_pair(tmp_path):
 
 
 def test_a_bent_line_shows_up_in_the_residuals(tmp_path):
-    # Per-token cost that is not flat is the assumption most likely to fail,
-    # and with three points it stops being an assumption.
+    # A flat per-token cost is the assumption most likely to fail, and three
+    # points are enough to test it.
     result = run(
         tmp_path,
         report(10, 4.2, generate=4.0),
@@ -165,7 +165,7 @@ def test_a_bent_line_shows_up_in_the_residuals(tmp_path):
         report(40, 12.2, generate=12.0),
     )
     # The three real runs fit to within 10 ms. A bend shows up two orders of
-    # magnitude above that, so the residual distinguishes them easily.
+    # magnitude above that, so the residual separates them easily.
     assert result["worst_residual_s"] > 0.5
 
 
@@ -182,7 +182,7 @@ def test_one_baseline_is_not_enough(tmp_path):
 
 
 def test_a_mismatched_third_run_is_caught_against_the_first(tmp_path):
-    # Checked against the first run, so a bad file cannot slip through by
+    # Checked against the first run, so a bad file can't slip through by
     # matching its neighbour.
     c = report(25, 6.6, generate=6.3)
     c["generation_policy"]["image_resolution"] = "640x480"

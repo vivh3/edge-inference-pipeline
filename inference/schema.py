@@ -4,13 +4,13 @@ The model emits only untrusted semantic fields:
 
     {"path_status": "blocked", "obstacle_location": "front_left"}
 
-and must be able to express ignorance:
+and must be able to say that it doesn't know:
 
     {"path_status": "unknown", "obstacle_location": "unknown"}
 
-`Failure` enumerates every way a result can be unusable. Each is a published
-outcome with its own counter, and inference is never retried to get parseable
-output: a retry would hide two or three model invocations inside one published
+`Failure` lists every way a result can be unusable. Each is a published outcome
+with its own counter. Inference is never retried to get parseable output,
+because a retry would hide two or three model calls inside one published
 latency.
 
 On failure the pipeline still publishes a record, with semantics set to the
@@ -40,7 +40,7 @@ class Failure(str, enum.Enum):
 
     The first three are the model's fault, the next two the engine's, and
     `PIPELINE_ERROR` is ours. They stay separate because "8% invalid" and "8%
-    timeouts" need different fixes, and folding our own bugs into
+    timeouts" need different fixes, and putting our own bugs under
     `ENGINE_ERROR` would blame the model for them.
     """
 
@@ -53,9 +53,9 @@ class Failure(str, enum.Enum):
     PIPELINE_ERROR = "pipeline_error"          # a stage around the engine raised
 
 
-# A closed vocabulary is what makes "schema violation" detectable at all.
-# Free-text semantics would make every output trivially valid and the
-# invalid-output rate meaningless.
+# A closed vocabulary is what makes a "schema violation" detectable. With
+# free-text semantics every output would be trivially valid and the
+# invalid-output rate would be meaningless.
 
 PATH_STATUS_VALUES = ("clear", "blocked", "unknown")
 OBSTACLE_LOCATION_VALUES = (
@@ -72,9 +72,10 @@ REQUIRED_KEYS = ("path_status", "obstacle_location")
 
 UNKNOWN_SEMANTIC = {"path_status": "unknown", "obstacle_location": "unknown"}
 
-# No confidence field, by design. A VLM emitting "confidence": "high" is
-# producing a token, not a calibrated probability, and publishing it would
-# invite a consumer to threshold on it. Such keys are stripped and counted.
+# There is deliberately no confidence field. When a VLM emits "confidence":
+# "high" it has produced a token with no calibrated probability behind it, and
+# publishing it would invite a consumer to threshold on it. These keys are
+# stripped and counted.
 
 
 class ValidationReport(dict):
@@ -108,10 +109,10 @@ def extract_json_object(text: str) -> Tuple[Optional[str], bool]:
 
     Instruction-tuned models wrap JSON in prose or a ```json fence even when
     told not to, so this scans for the first balanced top-level ``{...}``. It
-    is one deterministic parsing step, not a retry: the model is invoked once
-    per admitted frame either way. ``needed_extraction`` is reported
-    separately, so a prompt that keeps losing the output format stays visible
-    instead of averaging into "valid".
+    isn't a retry: it is one deterministic parsing step, and the model is
+    called once per admitted frame either way. ``needed_extraction`` is
+    reported separately, so a prompt that keeps losing the output format stays
+    visible and isn't averaged into "valid".
     """
     stripped = text.strip()
     if stripped.startswith("{") and stripped.endswith("}"):
@@ -148,9 +149,9 @@ def extract_json_object(text: str) -> Tuple[Optional[str], bool]:
 def _semantically_usable(path_status: str, location: str) -> Optional[str]:
     """Cross-field consistency. Returns a reason string if unusable, else None.
 
-    Individually legal values can still combine into an answer a consumer
-    cannot act on. These three rules are the whole check, and they are stated
-    in the README so a reviewer can disagree with them explicitly.
+    Values that are legal on their own can still combine into an answer a
+    consumer can't act on. These three rules are the whole check, and they are
+    stated in the README so a reviewer can disagree with them.
     """
     if path_status == "blocked" and location in ("none", "unknown"):
         return "path_status=blocked with no obstacle location"

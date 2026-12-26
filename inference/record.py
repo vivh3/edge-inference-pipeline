@@ -1,12 +1,11 @@
 """Record types, organised around the trust boundary.
 
-The model emits semantic content and nothing else. Identifiers and timestamps
-are attached here, after validation, by trusted code.
+The model only emits semantic content. Trusted code attaches identifiers and
+timestamps here, after validation.
 
-A hallucinated `frame_id` would match a result to the wrong capture and
-corrupt latency accounting, and the error would read as jitter rather than a
-bug. So `frame_id` is assigned at capture and carried alongside the model,
-never through it.
+A hallucinated `frame_id` would match a result to the wrong capture and corrupt
+latency accounting, and the error would look like jitter. So `frame_id` is
+assigned at capture and carried alongside the model, never through it.
 """
 
 from __future__ import annotations
@@ -54,10 +53,10 @@ class RawModelOutput:
     first_token_ts: Optional[float] = None  # None if the runtime does not expose it
     output_tokens: Optional[int] = None
     engine_error: Optional[str] = None  # set when the engine raised or timed out
-    # `inference_latency` spans both of these. Split because they run on
-    # different processors and have different fixes: `processor_s` is
-    # tokenisation and image tensor preparation on the CPU, `generate_s` is
-    # prefill and decode on the GPU. None when the engine does not report them.
+    # `inference_latency` covers both of these. They are split because they run
+    # on different processors and have different fixes: `processor_s` is
+    # tokenisation and image tensor preparation on the CPU, and `generate_s` is
+    # prefill and decode on the GPU. None when the engine doesn't report them.
     processor_s: Optional[float] = None
     generate_s: Optional[float] = None
 
@@ -78,11 +77,11 @@ class PublishedResult:
     publish_ts: float
     wall_clock: str
     semantic: dict
-    # On every record, so a consumer never has to guess whether `semantic`
-    # came from the model or from the unknown-state fallback.
+    # On every record, so a consumer never has to guess whether `semantic` came
+    # from the model or from the unknown-state fallback.
     validation: dict = field(default_factory=dict)
-    # Falls inside `queue_age`, since the worker preprocesses before the
-    # engine stamps its start. Reported separately so it stays attributable.
+    # Falls inside `queue_age`, since the worker preprocesses before the engine
+    # stamps its start. Reported separately so it can be attributed.
     preprocess_s: float = 0.0
     # Both fall inside `inference_latency`, on either side of the CPU/GPU
     # boundary. See RawModelOutput.

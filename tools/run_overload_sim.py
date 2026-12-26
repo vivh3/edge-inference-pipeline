@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
 """Overload experiment: latest-frame admission vs FIFO, under a slow engine.
 
-The headline comparison, run against a synthetic engine so it reproduces on
-any machine with a stdlib Python and no accelerator.
+This is the headline comparison. It runs against a synthetic engine, so it
+reproduces on any machine with a stdlib Python and no accelerator.
 
-    The service-time distribution is an input, not a measurement. These runs
+    The service-time distribution is an input to the experiment. These runs
     show how the admission policy behaves and say nothing about how fast any
     real model is. Results land in results/simulated/ and are never reported
     as baseline or optimised performance.
 
-What they do show, and what the same code shows on hardware once the real
-engine is substituted:
+What they do show, and what the same code shows on hardware with the real
+engine:
 
   latest          result age stays near one service time; drop rate rises
                   with the overload ratio.
-  fifo_bounded    result age saturates near capacity x service time: bounded,
-                  but at a much worse value, and the frames that survive are
-                  the oldest ones.
+  fifo_bounded    result age saturates near capacity x service time. It is
+                  bounded, but at a much worse value, and the frames that
+                  survive are the oldest ones.
   fifo_unbounded  result age grows without bound. Labelled pathological, and
-                  here so the claim attaches to the one configuration where
-                  it is literally true.
+                  included because it is the only configuration where that is
+                  literally true.
 
 Usage:
     python3 tools/run_overload_sim.py --fps 30 --latency 0.6 --duration 30
@@ -70,8 +70,8 @@ def run_one(policy_name: str, args) -> dict:
         deadline_s=args.deadline,
         watchdog_s=args.deadline * 4,
     )
-    # No warmup for the synthetic engine: there is no CUDA context to build,
-    # and skipping it keeps the run length honest.
+    # No warmup for the synthetic engine. There is no CUDA context to build,
+    # and skipping it keeps the run length accurate.
     pipeline.start(warmup=False)
 
     camera = SyntheticCamera(fps=args.fps, seed=args.seed)

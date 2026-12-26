@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Gate 1 baseline: one image, one model, no pipeline.
 
-Answers the three questions Gate 1 exists to answer, and nothing else:
+Answers the three Gate 1 questions:
 
-  1. Does the model clear the output contract? Not "did it produce plausible
-     text", but does inference.schema.validate accept it.
+  1. Does the model clear the output contract? The test is whether
+     inference.schema.validate accepts the output, since text can look
+     plausible and still fail.
   2. How much memory is left with the model loaded? Weights on disk are not
      runtime footprint, and the Jetson shares one 8 GB pool with the OS.
   3. How long does one inference take, warmup discarded?
 
 Gate 2 sets the performance budget from answer 3. It is measured here with no
-camera and no pipeline attached, so it is the model's cost and nothing else.
+camera and no pipeline attached, so it covers only the model's cost.
 
     python3 tools/gate1_baseline.py --model <org>/<model> --image hallway.jpg
     python3 tools/gate1_baseline.py --mock --image anything.jpg   # smoke test
@@ -74,12 +75,11 @@ def snapshot(label: str) -> dict:
 def load_image(path: str):
     """Load a frame the way the camera delivers one: a BGR array from OpenCV.
 
-    Not PIL. The pipeline's input is a bgr8 array off a UVC camera, and the
-    baseline has to measure the model on what the pipeline actually produces.
-    An earlier version opened the file with PIL and handed the engine a
-    640x480 image directly, bypassing the frozen 448x448 generation policy,
-    and the resulting baseline was 25% faster than the same model in the
-    pipeline because it was not the same input.
+    The pipeline's input is a bgr8 array off a UVC camera, and the baseline has
+    to measure the model on the same thing. An earlier version opened the file
+    with PIL and handed the engine a 640x480 image directly, bypassing the
+    frozen 448x448 generation policy. The resulting baseline was 25% faster
+    than the same model in the pipeline because the input was different.
     """
     import cv2  # type: ignore
 
@@ -118,23 +118,23 @@ def main() -> int:
     else:
         engine = VlmEngine(args.model, device=args.device, dtype=args.dtype,
                            revision=args.revision)
-        # The same stage the pipeline runs, so the baseline measures the model
-        # on the input the pipeline gives it: frozen resolution, RGB order.
+        # The same stage the pipeline runs, so the baseline gives the model the
+        # same input: frozen resolution, RGB order.
         preprocessor = Preprocessor(DEFAULT_POLICY)
         preprocessor.warmup()
         image = preprocessor.run(load_image(args.image)).image
 
-    # Warmup is discarded: the first invocations pay for CUDA context creation,
-    # kernel autotuning and allocator growth, which describe startup rather than
-    # steady-state service time.
+    # Warmup is discarded because the first invocations pay for CUDA context
+    # creation, kernel autotuning and allocator growth, which describe startup
+    # and not steady-state service time.
     print(f"\nwarmup: {DEFAULT_POLICY.warmup_runs} runs, discarded", flush=True)
     engine.warmup(DEFAULT_POLICY.warmup_runs)
     loaded = snapshot("after load + warmup")
 
     print(f"\nmeasuring {args.runs} runs ...", flush=True)
     latencies, ttfts, tokens = [], [], []
-    # inference_latency spans both. They run on different processors and have
-    # different fixes, so a single number cannot say where the time went.
+    # inference_latency covers both. They run on different processors and have
+    # different fixes, so a single number can't say where the time went.
     processor_s, generate_s = [], []
     outcomes = Counter()
     extractions = 0
@@ -160,10 +160,10 @@ def main() -> int:
             samples.append({"text": raw.text[:300], "failure": report.failure.value})
         print(f"  run {i + 1:3d}/{args.runs}  {latency * 1000:7.1f} ms  {report.failure.value}", flush=True)
 
-    # Contract rate over the probe set. The loop above holds the image
-    # constant so the latency distribution is clean, which makes its outcome
-    # counts twenty deterministic repeats of one scene rather than twenty
-    # tests. One pass over varied frames is the honest contract measurement.
+    # Contract rate over the probe set. The loop above holds the image constant
+    # to keep the latency distribution clean, so its outcome counts are twenty
+    # deterministic repeats of one scene. The contract has to be measured with
+    # one pass over varied frames.
     probe = {}
     if args.probe_dir and not args.mock:
         frames = sorted(
@@ -199,10 +199,10 @@ def main() -> int:
     def stats(values):
         """Percentiles, with p99 omitted when it would only be the maximum.
 
-        Nearest-rank p99 of n samples picks rank ceil(0.99n), which is n
-        itself for any n below 100. Reporting "p99" from 20 runs reports the
-        single slowest run under a name that implies a tail, and one warmup
-        effect or scheduler hiccup becomes the headline.
+        Nearest-rank p99 of n samples picks rank ceil(0.99n), which is n itself
+        for any n below 100. A "p99" from 20 runs is just the single slowest
+        run, so one warmup effect or scheduler hiccup would become the
+        headline.
         """
         if not values:
             return None
@@ -224,10 +224,10 @@ def main() -> int:
         "model": "MOCK, not a real model" if args.mock else args.model,
         "device": args.device,
         "dtype": args.dtype,
-        # The engine's own account of itself, which carries the revision
-        # requested and the commit the weights actually loaded from. A result
-        # file naming a model but not a revision is not reproducible, and the
-        # pin is the whole reason --revision exists.
+        # The engine's own description, which carries the revision requested
+        # and the commit the weights actually loaded from. A result file that
+        # names a model without a revision isn't reproducible, which is why
+        # --revision exists.
         "engine": engine.describe(),
         "image": os.path.basename(args.image),
         "generation_policy": DEFAULT_POLICY.describe(),
@@ -247,7 +247,7 @@ def main() -> int:
         "power_rails": jetson_power_rail_names(),
         "sample_outputs": samples,
         # Contract measured across scenes, when a probe set was given. The
-        # "contract" block above is one image repeated and says only whether
+        # "contract" block above is one image repeated and only says whether
         # the model is deterministic.
         "probe_set": probe,
     }

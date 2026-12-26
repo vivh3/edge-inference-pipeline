@@ -1,8 +1,8 @@
 """Capture sources.
 
-The producer's contract is narrow: stamp a trusted `frame_id` and a monotonic
-`capture_ts` when the frame is obtained, hand it to the admission policy, and
-never block on inference.
+A producer stamps a trusted `frame_id` and a monotonic `capture_ts` when it
+gets a frame, hands the frame to the admission policy, and never blocks on
+inference.
 """
 
 from __future__ import annotations
@@ -50,9 +50,9 @@ class _BaseSource:
 class SyntheticCamera(_BaseSource):
     """Paced frame source with no camera attached.
 
-    Used for the overload experiments, so the arrival process is a controlled
-    input. Jitter is included because a real UVC camera is not periodic, and a
-    policy tested only against a periodic producer is not tested.
+    Used for the overload experiments, where the arrival process is a
+    controlled input. It includes jitter because a real UVC camera isn't
+    periodic, and a policy should be tested against that.
     """
 
     def __init__(self, fps: float = 30.0, jitter: float = 0.002, seed: int = 0) -> None:
@@ -82,8 +82,7 @@ def _frame_size(frame: Any, fallback: Tuple[int, int]) -> Tuple[int, int]:
     """(width, height) from the frame itself, falling back to what was asked.
 
     A driver may return a different resolution than requested. `Frame.width`
-    and `height` are trusted metadata, so they describe the array that
-    arrived, not the request.
+    and `height` are trusted metadata, so they describe the array that arrived.
     """
     shape = getattr(frame, "shape", None)
     if shape is not None and len(shape) >= 2:
@@ -95,19 +94,19 @@ class WebcamSource(_BaseSource):
     """UVC webcam via OpenCV. Three defaults are wrong here, so all are set.
 
     MJPG, because OpenCV defaults to uncompressed YUYV, which USB bandwidth
-    caps well under 30 fps; some cameras offer no YUYV mode at 640x480 at all.
-    It costs a JPEG decode per frame, charged to preprocessing.
+    caps well under 30 fps, and some cameras don't offer YUYV at 640x480 at
+    all. It costs a JPEG decode per frame, charged to preprocessing.
 
     V4L2, because JetPack's OpenCV prefers GStreamer, which ignores the format
-    request and on the camera used here would not start a pipeline at all.
+    request and wouldn't start a pipeline at all on the camera used here.
 
-    Two capture buffers, because with one the driver has nowhere to write
-    while we hold the only buffer, and drops every other frame. Those frames
-    are lost before `frame_id` is stamped, so nothing downstream can count
-    them. Staleness belongs to the admission policy, where it is recorded.
+    Two capture buffers, because with one the driver has nowhere to write while
+    we hold it, and drops every other frame. Those frames are lost before
+    `frame_id` is stamped, so nothing downstream can count them. The admission
+    policy should handle staleness, because it records what it drops.
 
     fps is a hint. Arrival times are measured, because drop rate is computed
-    against frames that arrived, not a nominal rate.
+    against the frames that arrived.
     """
 
     def __init__(
@@ -128,8 +127,8 @@ class WebcamSource(_BaseSource):
         self.fourcc = fourcc
         self.backend = backend
         self.buffer_frames = buffer_frames
-        # What the driver settled on, filled in by open(). Recorded in run
-        # notes, because the requested format is a claim and this is the fact.
+        # What the driver settled on, filled in by open(). Recorded in the run
+        # notes because it can differ from the requested format.
         self.negotiated: Optional[dict] = None
         self._cap = None
 
@@ -146,9 +145,9 @@ class WebcamSource(_BaseSource):
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
         cap.set(cv2.CAP_PROP_FPS, self.fps_hint)
-        # Two is the shallowest depth that does not starve the driver: one to
-        # hold, one for the sensor to fill. 1 stays reachable so the
-        # measurement behind that can be reproduced.
+        # Two is the shallowest depth that doesn't starve the driver: one to
+        # hold and one for the sensor to fill. 1 is still allowed so that
+        # measurement can be reproduced.
         try:
             cap.set(cv2.CAP_PROP_BUFFERSIZE, self.buffer_frames)
         except Exception:

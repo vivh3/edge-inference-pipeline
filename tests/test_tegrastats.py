@@ -2,7 +2,7 @@
 
 The sample lines are copied from a real log on a Jetson Orin Nano Super,
 JetPack 6.2 / L4T 36.4.3, because the field layout varies between releases and
-a hand-written approximation would test the approximation.
+a hand-written sample might not match it.
 """
 
 import importlib.util
@@ -51,7 +51,7 @@ def test_parses_every_field():
 
 def test_vdd_in_takes_the_instantaneous_value_not_the_average():
     # tegrastats prints inst/avg and the average is cumulative over the whole
-    # log, so using it would fold the idle brackets back into a busy figure.
+    # log, so using it would bring idle time back into a busy figure.
     assert tegrastats.parse_line(BUSY)["vdd_in_w"] == pytest.approx(16.321)
 
 
@@ -102,8 +102,8 @@ def test_splits_busy_from_idle(tmp_path):
     assert summary["busy_samples_before_trim"] == 5
     assert summary["busy_samples"] == 3  # one trimmed from each end
     assert summary["idle_samples"] == 7
-    # The whole point of the split: a mean over all twelve samples would report
-    # a GPU neither busy nor idle ever was.
+    # This is why the samples are split: a mean over all twelve would report a
+    # GPU that was never busy or idle.
     assert summary["busy"]["gpu_pct"]["p50"] == 99.0
     assert summary["idle"]["gpu_pct"]["p50"] == 0.0
 
@@ -117,8 +117,7 @@ def test_a_sagging_clock_is_visible(tmp_path):
 
 
 def test_a_log_with_no_busy_window_is_an_error_not_a_summary(tmp_path):
-    # Reporting idle percentiles as if they described the run is the failure
-    # mode worth being loud about.
+    # Idle percentiles must never be reported as if they described the run.
     with pytest.raises(SystemExit):
         summarize(tmp_path, [IDLE] * 5)
 
@@ -126,13 +125,13 @@ def test_a_log_with_no_busy_window_is_an_error_not_a_summary(tmp_path):
 # --------------------------------------------------------------------------
 # Edge trimming
 #
-# tegrastats reports the mean over its interval, so a sample straddling the
-# start or end of the busy window mixes a working GPU with an idle one. The
-# first real log this tool saw reported "CPU busiest core: 0%" and "VDD_IN:
-# 11.5 W" as busy minima, neither of which can happen during an inference.
+# tegrastats reports the mean over its interval, so a sample across the start
+# or end of the busy window mixes a working GPU with an idle one. The first
+# real log this tool saw reported "CPU busiest core: 0%" and "VDD_IN: 11.5 W"
+# as busy minima, neither of which can happen during an inference.
 # --------------------------------------------------------------------------
 
-# 99% GPU but idle-looking everything else: what a straddling sample looks like.
+# 99% GPU with everything else looking idle, as in a sample across a boundary.
 EDGE = BUSY.replace("38%@1497", "0%@1497").replace("16321mW", "11500mW")
 
 
@@ -177,10 +176,10 @@ def test_all_stretches_too_short_is_an_error(tmp_path):
 # --------------------------------------------------------------------------
 # Drift
 #
-# A distribution says what a run cost; it cannot say whether the run settled.
-# The real log shows no clock sag and tj climbing 6.5 C from the first ten
-# seconds to the last, which scopes "not thermally limited" to a run of that
-# length rather than to the board.
+# A distribution shows what a run cost but not whether the run settled. The
+# real log shows no clock sag and tj climbing 6.5 C from the first ten seconds
+# to the last, so "not thermally limited" only holds for a run of that length
+# and says nothing about the board in general.
 # --------------------------------------------------------------------------
 
 WARM = BUSY.replace("tj@58.312C", "tj@61.400C")
@@ -227,8 +226,8 @@ def test_drift_is_absent_rather_than_guessed_when_the_run_is_short(tmp_path):
 #
 # `tegrastats --logfile` appends. Reusing a filename across runs left one file
 # holding four, and summarising all of them gave 65 busy stretches instead of
-# 33 and an "idle" CPU figure above the busy one -- the idle samples were two
-# runs' weight-loading phases, which are CPU-bound with the GPU parked.
+# 33 and an "idle" CPU figure above the busy one, because the idle samples were
+# two runs' weight-loading phases, which are CPU-bound with the GPU parked.
 # --------------------------------------------------------------------------
 
 
@@ -249,8 +248,8 @@ def test_a_time_gap_starts_a_new_run():
 
 
 def test_a_log_without_timestamps_is_still_one_run():
-    # Not every release prints a stamp; losing the segmentation is acceptable,
-    # crashing is not.
+    # Not every release prints a stamp. Losing the segmentation is acceptable,
+    # but crashing isn't.
     samples = [{"gpu_pct": 99.0, "gpu_mhz": 612.0}] * 3
     assert tegrastats.segments(samples, max_gap_s=5.0) == [(0, 3)]
 
@@ -274,13 +273,13 @@ def test_an_earlier_run_can_be_chosen(tmp_path):
 
 
 # --------------------------------------------------------------------------
-# The verdict reads a percentile, not an extremum
+# The verdict reads a percentile because one sample can skew a minimum
 # --------------------------------------------------------------------------
 
 
 def test_one_dip_in_five_hundred_is_not_throttling():
-    # The real run: 533 samples at 611 MHz and one at 509. A min-versus-max
-    # verdict called it throttling.
+    # The real run had 533 samples at 611 MHz and one at 509, and a
+    # min-versus-max verdict called it throttling.
     message = tegrastats.clock_verdict([611.0] * 533 + [509.0])
     assert "held the ceiling" in message
     assert "not clock-limited" in message
@@ -325,8 +324,8 @@ def test_blocks_see_a_change_that_no_single_stretch_spans(tmp_path):
 
 
 def test_blocks_are_placed_by_time_not_by_position():
-    # Three samples, the last one 250 s after the first: it belongs in the
-    # third 120 s block, and the empty second block is not invented.
+    # Three samples, the last one 250 s after the first. It belongs in the
+    # third 120 s block, and the empty second block must not be invented.
     base = datetime(2026, 10, 8, 4, 30)
     samples = [
         tegrastats.parse_line(stamped(BUSY, (base + timedelta(seconds=t)).strftime("%m-%d-%Y %H:%M:%S")))

@@ -2,17 +2,17 @@
 
 ## The problem this system solves
 
-A camera produces frames at a rate the model cannot match. Offered load is
-~30 frames/second; a multimodal model on an 8 GB Jetson services one frame in
-about six seconds. The system is therefore in permanent overload by a factor
-of 183, and that is the normal operating condition, not an exceptional one.
+The camera produces ~30 frames/second, and a multimodal model on an 8 GB
+Jetson takes about six seconds per frame. The system is therefore overloaded
+by a factor of 183 all the time, and the design treats that as normal.
 
-The design question is not "how do we go faster". It is **which frames get
-served, how old the answer is when it arrives, and what the consumer is told
-when something goes wrong.**
+The questions it has to answer are **which frames get served, how old the
+answer is when it arrives, and what the consumer is told when something goes
+wrong.** Making the model faster is a separate problem.
 
-Measured on: Jetson Orin Nano Super, JetPack 6.2 / L4T 36.4.3,
-`nvpmodel` mode 0 (15W), camera delivering a measured 30.027 fps.
+Everything was measured on a Jetson Orin Nano Super with JetPack 6.2 / L4T
+36.4.3, in `nvpmodel` mode 0 (15W), with a camera delivering a measured 30.027
+fps.
 
 ## Dataflow
 
@@ -47,10 +47,10 @@ Measured on: Jetson Orin Nano Super, JetPack 6.2 / L4T 36.4.3,
                   health state
 ```
 
-## ROS 2 topology, and the one QoS decision that matters
+## ROS 2 topology and QoS
 
-The dataflow above is the logical pipeline. Deployed, it is four nodes, and
-the interesting part is that the two topics are configured as opposites.
+The diagram above is the logical pipeline. When deployed it becomes four
+nodes, and the two topics between them use opposite QoS settings.
 
 ```mermaid
 flowchart LR
@@ -76,41 +76,39 @@ flowchart LR
 | `/frames` | BEST_EFFORT | 1 | A stale frame has negative value, so losing one is the design rather than a cost. |
 | `/perception` | RELIABLE | 100 | A lost *record* removes a sample from the distribution being measured. Results arrive every 6 s against a queue of 100, so reliability is free here. |
 
-**The trap worth knowing.** A RELIABLE subscriber does not merely lose frames
-against a BEST_EFFORT publisher -- it never connects at all. The QoS profiles
-are incompatible, so the subscriber sits receiving nothing while every process
-involved looks healthy and `ros2 node list` shows both. Diagnose it with
-`ros2 topic info -v`, which prints each endpoint's profile.
+**A RELIABLE subscriber never connects to a BEST_EFFORT publisher.** The
+profiles are incompatible, so the subscriber receives nothing while every
+process looks healthy and `ros2 node list` shows both. `ros2 topic info -v`
+prints each endpoint's profile and will show the mismatch.
 
-**Two losses, two names.** Frames disappear twice over and reporting one
-number would blame the middleware's losses on a design decision:
+**Losses are counted in two places.** Frames can be lost before they reach the
+policy or dropped by it, and a single number would blame the middleware's
+losses on a design decision.
 
-Figures below are the twelve-minute run on a representative scene,
+The figures below are from the twelve-minute run on a representative scene, in
 `results/sustained/`.
 
-- **Middleware loss**, 9.3%, before the policy ever sees the frame. The board
-  cannot deserialise 30 x 921,600 bytes per second, so DDS drops them.
-  Recovered from gaps in the trusted `frame_id` sequence, which is why that
-  field is stamped by the publisher rather than inferred downstream.
-- **Policy drop**, 99.4% of what arrives. Deliberate: capacity-1 overwrite,
-  newest frame wins.
+- **Middleware loss** is 9.3% and happens before the policy sees the frame.
+  The board can't deserialise 30 x 921,600 bytes per second, so DDS drops
+  some. The count comes from gaps in the trusted `frame_id` sequence, which is
+  why the publisher stamps that field.
+- **Policy drop** is 99.4% of what arrives. This is deliberate: the buffer
+  holds one frame and the newest overwrites it.
 
-**Every frame is accounted for.** At the last report: 1678 lost of 17998
-stamped leaves 16320 arrivals; 16225 dropped plus 93 published plus 2 in
-flight is 16320. The two losses sum to the whole without either absorbing the
-other, which is the point of counting them separately.
+**Every frame is accounted for.** At the last report, 1678 of 17998 stamped
+frames had been lost, leaving 16320 arrivals. Of those, 16225 were dropped, 93
+published and 2 were in flight, which adds up to 16320.
 
-The middleware rate is not stable, which is worth recording on its own: it ran
+The middleware loss rate isn't stable. With no change in configuration it was
 6.4% in the first minute, peaked near 29%, and settled at 9.3% as the process
-warmed, with no change in configuration. A single number quoted from the first
-minute would have been wrong fourfold.
+warmed up. A figure taken from the first minute alone would have been wrong
+fourfold.
 
-## The consumer decides faster than the producer produces
+## The consumer decides faster than results arrive
 
-`consumer_node` is the same idea as the admission policy, at the other end.
-Results arrive every ~6.4 s and it decides at 10 Hz, so **on 98% of ticks
-there is no new information** and the only honest question is how old the
-newest record is.
+`consumer_node` applies the same idea as the admission policy at the other
+end. Results arrive every ~6.4 s and it decides at 10 Hz, so **on 98% of ticks
+there is nothing new** and all it can ask is how old the newest record is.
 
 | decision | when |
 | --- | --- |
@@ -118,61 +116,60 @@ newest record is.
 | `hold` | stale, or unusable semantics, or an obstacle reported |
 | `no_data` | nothing yet, or the last record aged past the limit |
 
-So a record goes stale with no new input arriving and the state falls back on
-a timer. A consumer that re-evaluated only on arrival would hold a six-second
-view of the world as current for as long as the engine stayed quiet, which is
-the failure the whole project is about, reintroduced one hop downstream.
+A record can go stale without any new input, so the fallback runs on a timer.
+A consumer that only re-evaluated on arrival would treat a six-second-old view
+as current for as long as the engine stayed quiet, which brings back the
+original problem one hop downstream.
 
 **Staleness is checked before semantics.** Age comes from `capture_ts`, which
-the capture node stamped and no model output ever touched, so that check still
-works when everything downstream of the camera is suspect. Semantics are only
-consulted once the record has earned the right to be read.
+the capture node stamps and the model never touches, so the check works even
+when everything downstream of the camera is suspect. The semantics are only
+read once the record has passed it.
 
-`hold` and `no_data` are separate because their causes are: `hold` means the
-system told us something, `no_data` means it has stopped telling us anything.
-And the node reports *time* in each state rather than counts, because a count
-at 10 Hz measures the tick rate, not the system.
+`hold` and `no_data` are separate because they have different causes: `hold`
+means the system told us something, and `no_data` means it has stopped telling
+us anything. The node reports the *time* spent in each state, since a count at
+10 Hz would mostly measure the tick rate.
 
-**It actuates nothing.** The advisory is published and logged. `proceed` is
-not a claim that anything is safe, and there is no interlock behind it. The
-node exists because a contract nobody has written a consumer against is a
-contract whose gaps are undiscovered.
+**It doesn't actuate anything.** The advisory is published and logged.
+`proceed` is not a claim that anything is safe, and there is no interlock
+behind it. The node is there because writing a consumer is how you find the
+gaps in a contract.
 
 ## The trust boundary
 
-This is the single most important line in the system, and it runs between
-`RawModelOutput` and `PublishedResult` in `inference/record.py`.
+The most important line in the system runs between `RawModelOutput` and
+`PublishedResult` in `inference/record.py`.
 
-**The model emits semantic content and nothing else.** It does not emit
-identifiers, it does not emit timestamps, and it does not emit confidence.
+**The model only emits semantic content.** It doesn't produce identifiers,
+timestamps or confidence.
 
-- **`frame_id` is trusted metadata.** It is assigned by the capture stage and
-  carried *alongside* the model, never *through* it. If the model were the
-  source of the identifier used for latency accounting, a hallucinated or
-  mangled value would silently mis-attribute a result to the wrong capture.
-  The corruption would not look like a bug. It would look like jitter, and it
-  would be measured, plotted and believed.
+- **`frame_id` is trusted metadata.** The capture stage assigns it and it
+  travels *alongside* the model, never *through* it. If the model supplied the
+  identifier used for latency accounting, a hallucinated or mangled value
+  would silently attach a result to the wrong capture. That would look like
+  jitter, and it would be measured, plotted and believed.
 - **Every timestamp comes from one monotonic clock** (`inference/clock.py`).
-  Wall-clock time is recorded once per record, for humans, and is never
-  subtracted from anything. An NTP step correction mid-inference would
-  otherwise corrupt a duration or make it negative.
-- **Confidence is not in the schema.** A VLM emitting `"confidence": "high"`
-  has produced a token, not a calibrated probability. Publishing it would
-  invite a consumer to threshold on a number that means nothing. Such keys
-  are stripped and counted, not forwarded.
+  Wall-clock time is recorded once per record for people to read and is never
+  used in a calculation, because an NTP step during an inference could corrupt
+  a duration or make it negative.
+- **Confidence is not in the schema.** When a VLM emits `"confidence": "high"`
+  it has produced a token with no calibrated probability behind it, and
+  publishing it would invite a consumer to threshold on it. These keys are
+  stripped and counted.
 
-Validation sits exactly on the boundary: nothing downstream of
+Validation sits on this boundary, and nothing downstream of
 `inference/schema.py:validate` reads model text.
 
-## Admission policy, not backpressure
+## Admission policy
 
-The term matters. **Backpressure** slows the producer. A camera cannot be
-slowed; it delivers frames at its own rate whether or not anything is ready to
-receive them. The only lever is deciding which frames to admit and which to
-discard, which is an **admission and drop policy**.
+This is different from **backpressure**, which slows the producer. A camera
+delivers frames at its own rate whether or not anything is ready for them, so
+all we can do is choose which to admit and which to discard. That is an
+**admission and drop policy**.
 
-Three policies are implemented (`inference/buffer.py`), sharing one interface
-so an experiment can swap between them with nothing else changing:
+There are three policies in `inference/buffer.py`. They share one interface,
+so an experiment can swap them without changing anything else:
 
 | policy | on overload | result age | drop rate |
 |---|---|---|---|
@@ -180,49 +177,48 @@ so an experiment can swap between them with nothing else changing:
 | `fifo_bounded(n)` | tail-drop: the incoming frame is refused | saturates near `(n + 1) x service time` | high |
 | `fifo_unbounded` | never drops | grows without bound | zero |
 
-`latest` is the design choice. For this workload a stale frame has
-**negative** value, because the consumer cannot tell a 3-second-old view from
-a current one by reading the semantics. Discarding stale work is the correct
-behaviour, and the resulting drop rate is the design working, so it is
-reported as a headline number.
+The design uses `latest`. A stale frame has **negative** value for this
+workload, because the consumer can't tell a 3-second-old view from a current
+one by reading the semantics. Discarding stale work is correct, and the high
+drop rate that follows is expected, so it is reported as a headline number.
 
-`fifo_unbounded` is a **pathological baseline**, labelled as one everywhere it
-appears, so the claim "result age grows without bound" attaches to the one
-configuration where it is literally true. A bounded FIFO fills and then drops,
-so its age is capped by capacity. Stating otherwise would be an overclaim.
+`fifo_unbounded` is a **pathological baseline** and is labelled that way
+everywhere. It is the only configuration where "result age grows without
+bound" is literally true. A bounded FIFO fills up and then drops, so its age
+is capped by its capacity.
 
-Queue *depth* is not reported. In a one-slot buffer it is 0 or 1 and carries
-no information. Queue **age** is the informative quantity.
+Queue *depth* isn't reported, because in a one-slot buffer it is always 0 or
+1. Queue **age** is the useful quantity.
 
 ## Threading model
 
-Three threads, no shared mutable state outside two locks:
+There are three threads, with no shared mutable state outside two locks:
 
-- **capture thread**: acquires a frame, stamps it, calls `policy.offer()`,
-  returns. Bounded work only. `test_capture_is_not_blocked_by_a_slow_engine`
-  pins this.
-- **inference worker**: `policy.take()` -> preprocess -> engine -> validate ->
-  attach -> publish. One at a time. Concurrency would not help here. A single
-  model on a single GPU is the serial resource, and overlapping invocations
-  would trade result age for throughput in the wrong direction.
-- **watchdog**: observes time since last publish and sets a health state. It
-  reports; it does not restart. Automatic restart would hide the failures this
-  project exists to show.
+- The **capture thread** acquires a frame, stamps it, calls `policy.offer()`
+  and returns. It only does bounded work, and
+  `test_capture_is_not_blocked_by_a_slow_engine` checks this.
+- The **inference worker** runs `policy.take()` -> preprocess -> engine ->
+  validate -> attach -> publish, one frame at a time. Concurrency wouldn't
+  help, because a single model on a single GPU is the serial resource and
+  overlapping calls would raise result age to gain throughput.
+- The **watchdog** tracks the time since the last publish and sets a health
+  state. It reports but doesn't restart anything, since an automatic restart
+  would hide the failures this project is meant to show.
 
-The worker outlives anything that happens to one frame: a raising consumer is
-isolated and counted, and a crash in our own stages publishes a
-`pipeline_error` record. A worker dying on the first unexpected exception
-would be the same silent failure the output contract exists to rule out.
+The worker survives anything that happens to one frame. An exception in the
+consumer is isolated and counted, and a crash in our own stages publishes a
+`pipeline_error` record. If the worker died on the first unexpected exception,
+that would be the kind of silent failure the output contract is there to
+prevent.
 
-If capture and inference shared a thread, the camera driver's own buffering
-would become the queue, and the admission policy would have nothing left to
-decide. The thread boundary is what gives the policy something to be a policy
-*about*.
+Capture and inference need separate threads. If they shared one, the camera
+driver's buffering would become the queue and the admission policy would have
+nothing left to decide.
 
 ## The three metrics
 
-All from one monotonic clock, all reported separately, all derivable from the
-four timestamps on every published record:
+They all use one monotonic clock, are reported separately, and can be derived
+from the four timestamps on every published record:
 
 | metric | definition | what it tells you |
 |---|---|---|
@@ -232,16 +228,16 @@ four timestamps on every published record:
 | post-processing | `publish_ts - inference_end_ts` | validation, serialisation, publish |
 | **result age** | `publish_ts - capture_ts` | **primary**: the only one a downstream consumer experiences |
 
-The decomposition is exact by construction:
-`result_age == queue_age + inference_latency + post_processing`, asserted in
-`tests/test_pipeline.py`. Preprocessing runs before the engine stamps its
-start, so it sits inside queue age and is reported separately rather than lost
-there. Keeping it and post-processing separate is what makes "the bottleneck
-was JSON parsing, not the model" a conclusion the data can support.
+The parts add up exactly: `result_age == queue_age + inference_latency +
+post_processing`, which `tests/test_pipeline.py` asserts. Preprocessing runs
+before the engine stamps its start, so it falls inside queue age and is also
+reported on its own. Keeping it and post-processing separate means the data
+could support a conclusion like "the bottleneck was JSON parsing, not the
+model".
 
 ## Failure handling
 
-Six failure modes, each a first-class published outcome
+There are six failure modes, and each one is a published outcome
 (`inference/schema.py`):
 
 | failure | trigger |
@@ -253,32 +249,31 @@ Six failure modes, each a first-class published outcome
 | `engine_error` | the engine raised, OOMed, or died |
 | `pipeline_error` | a stage around the engine raised; our bug, not the model's |
 
-On any failure the pipeline **still publishes a record**, with semantics set
-to the explicit unknown state and a trusted `validation` block naming the
-cause. A consumer therefore always receives a well-formed record and can
-distinguish "the model says it does not know" from "the model produced
-garbage" by reading `validation.failure`. That distinction is invisible if
-both collapse to the same unknown.
+On any failure the pipeline **still publishes a record**, with the semantics
+set to the explicit unknown state and a trusted `validation` block naming the
+cause. The consumer always gets a well-formed record, and by reading
+`validation.failure` it can tell "the model says it does not know" from "the
+model produced garbage".
 
-**Inference is never retried to obtain parseable output.** Retrying would
-distort every latency measurement, since one published result would silently
-cover two or three model invocations, and would hide a real deployment problem
-inside an average that looks fine. Invalid-output rate is tracked as its own
-metric, broken down by failure kind, because "8% invalid" and "8% timeouts"
-call for different fixes.
+**Inference is never retried to get parseable output.** A retry would distort
+the latency figures, because one published result would silently cover two or
+three model calls, and it would hide a real deployment problem inside a
+healthy-looking average. The invalid-output rate is its own metric, broken
+down by failure kind, because "8% invalid" and "8% timeouts" need different
+fixes.
 
-One documented exception that is *not* a retry: if the response contains a
-JSON object wrapped in prose or a ```` ```json ```` fence, the first balanced
-top-level object is extracted. The model is still invoked exactly once. The
-rate at which extraction was *needed* is reported separately, so a prompt that
-fails to hold the output format stays visible instead of being averaged into
-"valid".
+There is one documented exception, which is *not* a retry. If the response has
+a JSON object wrapped in prose or a ```` ```json ```` fence, the first
+balanced top-level object is extracted. The model is still called exactly
+once. The rate at which extraction was *needed* is reported separately, so a
+prompt that doesn't hold the output format stays visible and isn't averaged
+into "valid".
 
 ## Why a VLM at all
 
-See the README. The VLM is a *representative slow semantic workload*, chosen
-because it is expensive. This is not a proposal to use a generative model for
-real-time obstacle detection.
+The VLM is a *representative slow semantic workload*, chosen because it is
+expensive. I'm not proposing a generative model for real-time obstacle
+detection. The README says more about this.
 
 ## Layering
 
@@ -293,6 +288,6 @@ Gate 2 is the project milestone for ROS 2 integration and the first end-to-end
 run on the board.
 
 Nothing in `inference/` or `telemetry/` imports ROS, CUDA or a camera driver
-at module scope. That is load-bearing: it lets the admission policy, the
-output contract, the failure taxonomy and the telemetry be built and tested on
-a laptop with no accelerator, then ported unchanged.
+at module scope. This matters because it let the admission policy, output
+contract, failure taxonomy and telemetry be built and tested on a laptop with
+no accelerator, then ported unchanged.

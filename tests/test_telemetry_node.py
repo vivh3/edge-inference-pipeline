@@ -1,8 +1,8 @@
 """The record-flattening and summary logic behind telemetry_node.
 
-Imported by path rather than as a package: the module lives in the ROS
-workspace, and `rclpy` is not importable in CI. Only the parts that do not
-touch ROS are exercised here, which is the point of keeping the node thin.
+The module is imported by path because it lives in the ROS workspace, and
+`rclpy` can't be imported in CI. Only the parts that don't touch ROS are tested
+here.
 """
 
 import importlib.util
@@ -89,8 +89,8 @@ def test_durations_are_differences_of_the_published_stamps():
 
 
 def test_the_validator_detail_is_recorded():
-    # A run of 96 rejected records with no detail column says only that
-    # something failed, which is where the first sustained run landed.
+    # With no detail column, a run of 96 rejected records only says that
+    # something failed. That happened on the first sustained run.
     record = dict(
         RECORD,
         validation={
@@ -105,9 +105,9 @@ def test_the_validator_detail_is_recorded():
 
 
 def test_consumer_age_extends_past_publish_to_this_subscriber():
-    # result_age ends at publish inside the inference process. A consumer waits
-    # for the hop back too, and the README claims result_age is what a consumer
-    # experiences, so the gap is worth a column rather than an assumption.
+    # result_age ends at publish inside the inference process, but a consumer
+    # also waits for the hop back. The README claims result_age is what a
+    # consumer experiences, so the gap gets its own column.
     row = node.row_from_record(RECORD, received_ts=106.2)
     assert row["consumer_age"] == pytest.approx(6.2)
     assert row["consumer_age"] > row["result_age"]
@@ -124,8 +124,8 @@ def test_missing_semantics_do_not_raise():
 
 
 def test_a_passing_record_is_not_counted_as_a_failure_kind():
-    # ValidationReport spells a pass as failure="none", which is a failure
-    # *name*, not an absence of one. Counting non-empty strings reported
+    # ValidationReport spells a pass as failure="none", which is the name of a
+    # failure value and not a missing one. Counting non-empty strings reported
     # {"none": 96} for a run in which nothing failed.
     data = rows([6.1] * 3)
     for row in data:
@@ -240,8 +240,8 @@ def test_the_split_is_carried_through():
 
 
 def test_a_missing_split_stays_missing_rather_than_zero():
-    # MockEngine does not report it, and a 0.0 would read as "the CPU phase is
-    # free" instead of "nobody measured it".
+    # MockEngine doesn't report it, and a 0.0 would read as "the CPU phase is
+    # free" when nobody measured it.
     row = node.row_from_record(RECORD, received_ts=106.2)
     assert row["processor_s"] is None
     assert row["generate_s"] is None

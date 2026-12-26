@@ -2,36 +2,34 @@
 """Separate prefill from decode using baselines at different output lengths.
 
 Generative latency is prefill (vision encoding and prompt processing, once)
-plus decode (autoregressive, per token). Telling them apart normally needs
-time to first token, which `transformers.generate` does not expose without
+plus decode (autoregressive, per token). Telling them apart normally needs time
+to first token, which `transformers.generate` doesn't expose without
 instrumenting the generation loop.
 
-Baselines do it instead, as long as everything except output length is held
+Baselines can do it instead, as long as everything except output length is held
 constant. GPU time is then linear in output length:
 
     generate = prefill + per_token x tokens
 
 so a least-squares line through the runs gives the per-token cost as its slope
-and prefill as its intercept -- the GPU time at zero tokens.
+and prefill, the GPU time at zero tokens, as its intercept.
 
     python3 tools/decompose_inference.py run_a.json run_b.json [run_c.json ...]
 
 **Give it more than two runs where you can.** Two points always fit a line
-exactly, so a two-point estimate cannot be wrong and cannot be checked. The
-first three runs taken here had pairwise slopes of 73, 89 and 97 ms per token
-while the three-point fit was 90 ms with residuals under 10 ms on a 6 s
-quantity. Either pair alone would have looked authoritative and two of the
-three would have been off by 15%.
+exactly, so a two-point estimate can't be checked. The first three runs taken
+here had pairwise slopes of 73, 89 and 97 ms per token, while the three-point
+fit was 90 ms with residuals under 10 ms on a 6 s quantity. Any one pair would
+have looked authoritative, and two of the three would have been off by 15%.
 
-`processor_s` is the CPU phase and is subtracted first. Runs taken before that
-field existed are handled by passing `--processor-s`, since the phase depends
-on resolution and prompt -- both frozen -- and not on output length.
+`processor_s` is the CPU phase and is subtracted first. For runs taken before
+that field existed, pass `--processor-s`, since the phase depends on resolution
+and prompt, which are both frozen, and doesn't depend on output length.
 
-Assumes prefill is identical across runs, which the frozen 448x448 makes
-defensible because SmolVLM tiles by resolution, and that per-token cost is
-flat over the range compared -- which the residuals now test rather than
-assert. A profiler would measure the split outright; this says where to point
-one.
+This assumes prefill is identical across runs, which is reasonable with the
+frozen 448x448 because SmolVLM tiles by resolution. It also assumes per-token
+cost is flat over the range compared, which the residuals test. A profiler
+would measure the split outright, and this shows where to point one.
 """
 
 from __future__ import annotations
@@ -44,9 +42,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Everything that must match for the comparison to mean anything. A baseline
-# measured on a 640x480 image was once compared against a 448x448 pipeline and
-# the 25% difference was chased through three wrong hypotheses, so the policy
-# is checked rather than assumed.
+# measured on a 640x480 image was once compared against a 448x448 pipeline, and
+# I chased the 25% difference through three wrong hypotheses, so the policy is
+# now checked.
 MUST_MATCH = (
     ("generation_policy", "prompt_sha256_prefix"),
     ("generation_policy", "image_resolution"),
@@ -124,8 +122,8 @@ def main() -> int:
 
     names = [os.path.basename(path) for path in args.baselines]
     reports = [json.load(open(path)) for path in args.baselines]
-    # Every run is checked against the first, so one mismatched file cannot
-    # slip through by matching its neighbour.
+    # Every run is checked against the first, so one mismatched file can't slip
+    # through by matching its neighbour.
     for report, name in zip(reports[1:], names[1:]):
         check_comparable(reports[0], report, (names[0], name))
 

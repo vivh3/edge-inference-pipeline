@@ -4,15 +4,15 @@ The pipeline talks to one interface, so admission, validation, telemetry and
 failure handling can be built and tested before any model exists, and the
 model can be swapped in Gate 1 without touching anything else.
 
-  MockEngine  synthetic slow component: controllable service-time
-              distribution, injectable faults. Exercises overload and failure
-              paths deterministically on any machine. It measures nothing
-              about a real model and its numbers are never reported as
-              performance results.
+  MockEngine  synthetic slow component with a controllable service-time
+              distribution and injectable faults. Exercises the overload and
+              failure paths deterministically on any machine. It measures
+              nothing about a real model, and its numbers are never reported
+              as performance results.
 
   VlmEngine   the Hugging Face adapter. Gate 1 confirms the concrete model and
-              processor classes on hardware; the seam is fixed here so nothing
-              downstream depends on that choice.
+              processor classes on hardware. The interface is fixed here so
+              nothing downstream depends on that choice.
 """
 
 from __future__ import annotations
@@ -47,8 +47,8 @@ class InferenceEngine:
         """Discarded runs before measurement.
 
         The first few invocations pay for lazy CUDA context creation, kernel
-        autotuning and allocator growth. Including them produces a long tail
-        that describes startup, not steady-state service time.
+        autotuning and allocator growth. Including them would add a long tail
+        that describes startup instead of steady-state service time.
         """
 
     def infer(self, image: Any, deadline: Optional[float] = None) -> RawModelOutput:  # pragma: no cover - abstract
@@ -64,16 +64,16 @@ class InferenceEngine:
 
 
 class MockEngine(InferenceEngine):
-    """A deliberately slow component with controllable pathologies.
+    """A deliberately slow component with controllable faults.
 
-    Service time is drawn from a lognormal distribution, a reasonable shape
-    for generative inference: a floor set by prefill, a right tail set by how
-    many tokens the model emits. The parameters are experiment inputs, not
-    measurements of anything.
+    Service time is drawn from a lognormal distribution, which is a reasonable
+    shape for generative inference: prefill sets a floor, and the number of
+    tokens the model emits gives a right tail. The parameters are inputs to the
+    experiment and don't measure anything.
 
-    Fault probabilities reach every branch of the failure taxonomy without
-    waiting for a real model to misbehave. Defaults are zero, so an overload
-    experiment is not silently also a failure experiment.
+    The fault probabilities reach every branch of the failure taxonomy without
+    waiting for a real model to misbehave. They default to zero, so an overload
+    experiment doesn't silently become a failure experiment too.
     """
 
     name = "mock"
@@ -129,7 +129,8 @@ class MockEngine(InferenceEngine):
     def _spend(self, seconds: float) -> None:
         if not self.sleep:
             return
-        # Busy-free wait; the pipeline is I/O-shaped here, not CPU-bound.
+        # A plain sleep, since the pipeline is I/O-shaped here and not
+        # CPU-bound.
         import time
 
         time.sleep(max(0.0, seconds))
@@ -149,7 +150,7 @@ class MockEngine(InferenceEngine):
             raise EngineDied("simulated engine process death")
 
         if roll < self.p_die + self.p_timeout:
-            # Overrun the deadline rather than finishing late by a hair.
+            # Overrun the deadline clearly instead of finishing just late.
             budget = (deadline - start) if deadline is not None else service
             self._spend(min(budget * 1.5, budget + 0.5))
             raise EngineTimeout(f"exceeded deadline after {monotonic() - start:.3f}s")
@@ -195,19 +196,18 @@ class MockEngine(InferenceEngine):
 class VlmEngine(InferenceEngine):
     """Adapter for an open-weights vision-language model via `transformers`.
 
-    Thin by design. Admission, validation, telemetry and failure handling all
-    live outside it, so replacing this class with a different runtime is a
-    contained change.
+    This is thin on purpose. Admission, validation, telemetry and failure
+    handling all live outside it, so switching to a different runtime only
+    means replacing this class.
 
-    Gate 1's job on hardware is to confirm three things and stop: the concrete
-    model id, that `AutoModelForImageTextToText` is the right class for it,
-    and the real memory headroom. Do not tune here.
+    Gate 1 only has to confirm three things on hardware: the concrete model id,
+    that `AutoModelForImageTextToText` is the right class for it, and the real
+    memory headroom. Do not tune here.
 
     The deadline is enforced inside generation, by a stopping criterion that
     checks the monotonic clock between tokens. A wall-clock alarm outside the
-    call cannot interrupt a kernel that is
-    already running, so a deadline enforced from outside would only ever be
-    detected after the fact.
+    call can't interrupt a kernel that is already running, so it would only
+    notice the overrun afterwards.
     """
 
     name = "vlm"
@@ -224,9 +224,9 @@ class VlmEngine(InferenceEngine):
         self.policy = policy
         self.device = device
         self.dtype = dtype
-        # A branch name is not a version. Without a pinned commit, a rerun
-        # months later can load different weights under the same model id and
-        # report the difference as a change in the system.
+        # A branch name can move. Without a pinned commit, a rerun months later
+        # could load different weights under the same model id and make the
+        # difference look like a change in the system.
         self.revision = revision
         self._model = None
         self._processor = None
@@ -251,9 +251,9 @@ class VlmEngine(InferenceEngine):
             "engine": "vlm",
             "model_id": self.model_id,
             "revision_requested": self.revision,
-            # What was actually loaded, read back off the model config. A
-            # requested revision is a claim; this is the commit the weights
-            # came from, and it is the one worth recording.
+            # The commit the weights actually came from, read back off the
+            # model config. This is the one worth recording, since the
+            # requested revision may differ.
             "revision_loaded": self._loaded_commit(),
             "device": self.device,
             "dtype": self.dtype,
@@ -287,11 +287,12 @@ class VlmEngine(InferenceEngine):
         prompt = self._processor.apply_chat_template(messages, add_generation_prompt=True)
         inputs = self._processor(images=image, text=prompt, return_tensors="pt").to(self.device)
 
-        # Everything above is CPU work -- chat templating, tokenisation, image
-        # tensor preparation -- and everything below is the GPU. A resource log
-        # put a sub-90% GPU window once per inference cycle, implying a few
-        # hundred milliseconds off the GPU per frame, and one `inference_latency`
-        # spanning both could not say how much. This stamp says it outright.
+        # Everything above is CPU work (chat templating, tokenisation, image
+        # tensor preparation) and everything below is the GPU. A resource log
+        # showed a sub-90% GPU window once per inference cycle, implying a few
+        # hundred milliseconds off the GPU per frame, and a single
+        # `inference_latency` covering both couldn't say how much. This stamp
+        # measures it.
         generate_start = monotonic()
         stopping = _deadline_stopping_criteria(deadline)
         try:

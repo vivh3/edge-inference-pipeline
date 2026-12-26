@@ -2,10 +2,10 @@
 """Fail if the README's headline table disagrees with the committed results.
 
 The table and the JSON summaries are two copies of the same numbers, and they
-have already drifted apart once: a stale `git checkout -- results/` reverted
-the artifacts while the prose kept the regenerated figures. Anyone reading the
-repo would have found a claim its own data did not support, which is the worst
-place to be caught. This runs in CI so the two cannot separate again.
+have drifted apart once already: a stale `git checkout -- results/` reverted
+the artifacts while the prose kept the regenerated figures, so the README made
+a claim its own data didn't support. This runs in CI so that can't happen
+again.
 """
 
 from __future__ import annotations
@@ -53,10 +53,9 @@ def main() -> int:
             if in_readme != in_file:
                 failures.append(f"{label} {field}: README {in_readme}, {path} {in_file}")
 
-    # The camera rate is the same class of claim: a number in the prose with a
-    # committed measurement behind it, and nothing but diligence keeping them
-    # together. It is the denominator of every drop rate here, so it is the
-    # worst one to let drift.
+    # The camera rate is also a number in the prose with a committed
+    # measurement behind it. Every drop rate here uses it as the denominator,
+    # so it is the worst one to let drift.
     camera_path = os.path.join(ROOT, "results", "baseline", "camera.json")
     claimed = CAMERA_FPS.search(readme)
     if not claimed:
@@ -69,10 +68,10 @@ def main() -> int:
                 f"camera fps: README {claimed.group(1)}, {camera_path} {measured}"
             )
 
-    # The baseline latency is the number everything else is derived from: the
-    # performance budget, the overload ratio, the Gate 2 verdict. It drifted
-    # from its own summary file once already, while a bug in the measuring
-    # tool had it reading 4930 ms, and nothing here would have caught it.
+    # Everything else is derived from the baseline latency: the performance
+    # budget, the overload ratio, the Gate 2 verdict. It has drifted from its
+    # own summary file once already, when a bug in the measuring tool had it
+    # reading 4930 ms, and nothing here would have caught it.
     baseline_path = os.path.join(ROOT, "results", "baseline", "model-2.2b.json")
     claimed = BASELINE.search(readme)
     if not claimed:

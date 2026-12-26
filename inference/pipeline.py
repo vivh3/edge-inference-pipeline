@@ -1,14 +1,14 @@
 """The asynchronous inference stage.
 
-One worker thread, one admission policy, one engine. Capture runs on its own
-thread and never blocks: `submit` does bounded work and returns. If capture
-waited on inference, the camera driver's buffering would become the queue and
-the admission policy would have nothing left to decide.
+There is one worker thread, one admission policy and one engine. Capture runs
+on its own thread and never blocks, because `submit` does bounded work and
+returns. If capture waited on inference, the camera driver's buffering would
+become the queue and the admission policy would have nothing left to decide.
 
 Every failure in `inference.schema.Failure` publishes a record, with explicit
 unknown semantics and a `validation` block naming the cause. The alternatives
-both lie: dropping the frame silently makes a broken model look like a slow
-one, and retrying until the output parses hides several model invocations
+are both misleading: dropping the frame silently makes a broken model look like
+a slow one, and retrying until the output parses hides several model calls
 inside one published latency.
 """
 
@@ -43,13 +43,13 @@ class Pipeline:
     Parameters
     ----------
     deadline_s
-        Per-frame inference budget. Exceeding it is `INFERENCE_TIMEOUT`, a
-        reported outcome, never a retry. Set it from measured baseline latency
-        (Gate 1), not from a wished-for number.
+        Per-frame inference budget. Exceeding it is `INFERENCE_TIMEOUT`, which is
+        reported and never retried. Set it from the measured baseline latency
+        (Gate 1).
     watchdog_s
-        If nothing is published for this long, health goes STALLED. The
-        watchdog observes and reports; it does not restart anything. Automatic
-        restart would hide the failures this project exists to show.
+        If nothing is published for this long, health goes STALLED. The watchdog
+        reports but doesn't restart anything, because an automatic restart would
+        hide the failures this project is meant to show.
     """
 
     def __init__(
@@ -99,11 +99,10 @@ class Pipeline:
 
     def start(self, warmup: bool = True) -> None:
         if warmup:
-            # Discarded before any measurement: the first invocations pay for
+            # Discarded before any measurement. The first invocations pay for
             # CUDA context creation and allocator growth, which describe
-            # startup rather than steady-state service time. The preprocessor
-            # pays a library import on its first call, which is the same kind
-            # of cost in a different stage.
+            # startup and not steady-state service time. The preprocessor has a
+            # similar cost, a library import on its first call.
             self.preprocessor.warmup()
             self.engine.warmup(self.generation.warmup_runs)
         self.health = Health.HEALTHY
@@ -126,9 +125,9 @@ class Pipeline:
     def _run(self) -> None:
         """The worker loop. Nothing that happens to one frame may end it.
 
-        The claim is that every admitted frame produces a published record. A
-        worker dying silently on the first unexpected exception would break
-        that claim and report nothing.
+        Every admitted frame is supposed to produce a published record. If the
+        worker died silently on the first unexpected exception, that would stop
+        being true and nothing would report it.
         """
         while not self._stop.is_set():
             frame = self.policy.take(timeout=0.1)
@@ -140,9 +139,9 @@ class Pipeline:
                 self._publish_failure(frame, Failure.PIPELINE_ERROR, repr(exc))
 
     def _process(self, frame: Frame) -> None:
-        # Runs before the engine stamps its start, so the cost lands inside
-        # queue_age. Measured here and carried on the record to stay
-        # attributable.
+        # Runs before the engine stamps its start, so the cost falls inside
+        # queue_age. It is measured here and carried on the record so it can
+        # still be attributed.
         pre = self.preprocessor.run(frame.payload)
         self.preprocess_total += pre.duration
 
@@ -155,8 +154,8 @@ class Pipeline:
             raw = RawModelOutput("", model_start, monotonic(), engine_error=str(exc))
             semantic, report = failure_report(Failure.INFERENCE_TIMEOUT, str(exc))
         except Exception as exc:
-            # EngineDied, or any other engine bug. Either way the engine is
-            # not usable again without a restart, which we do not do.
+            # EngineDied, or any other engine bug. Either way the engine can't
+            # be used again without a restart, which we don't do.
             raw = RawModelOutput("", model_start, monotonic(), engine_error=repr(exc))
             semantic, report = failure_report(Failure.ENGINE_ERROR, repr(exc))
             with self._lock:
@@ -179,9 +178,9 @@ class Pipeline:
     def _publish(self, result: PublishedResult, failure: Failure) -> None:
         """Record the result, then hand it to the consumer.
 
-        Metrics update before the consumer runs, and a consumer that raises
-        is isolated: it is downstream, and its bugs must not stop perception
-        or corrupt the measurements.
+        Metrics update before the consumer runs, and an exception in the
+        consumer is isolated. It is downstream, so its bugs must not stop
+        perception or corrupt the measurements.
         """
         self.metrics.on_publish(result)
         self._note_outcome(failure is Failure.NONE, result.publish_ts)

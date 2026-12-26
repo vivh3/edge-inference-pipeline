@@ -1,7 +1,7 @@
 """The decision table behind consumer_node.
 
-The node is a thin wrapper; `decide` is the whole of it, and it takes a record
-and a clock reading rather than any ROS object, so every case is a direct call.
+The node is a thin wrapper around `decide`, which takes a record and a clock
+reading and no ROS objects, so every case is a direct call.
 """
 
 import importlib.util
@@ -102,8 +102,7 @@ def test_nothing_received_is_no_data_not_proceed():
 
 # --------------------------------------------------------------------------
 # Ageing. The consumer decides at 10 Hz against a result every 6.4 s, so most
-# ticks have no new information and the only question is how old the newest
-# record is.
+# ticks have nothing new and all it can ask is how old the newest record is.
 # --------------------------------------------------------------------------
 
 
@@ -115,15 +114,15 @@ def test_the_same_record_goes_stale_with_no_new_input():
 
 
 def test_stale_beats_valid_semantics():
-    # A clear path reported twenty seconds ago is not a clear path now.
+    # A path reported clear twenty seconds ago may not be clear now.
     decision, reason = call(record(), 125.0)
     assert decision == node.HOLD
     assert "not a current view" in reason
 
 
 def test_staleness_is_checked_before_the_model_output():
-    # Age comes from capture_ts, which no model output ever touched, so the
-    # check still works when everything downstream of the camera is suspect.
+    # Age comes from capture_ts, which the model never touches, so the check
+    # still works when everything downstream of the camera is suspect.
     decision, reason = call(record(ok=False, failure="malformed_json"), 125.0)
     assert decision == node.HOLD
     assert "not a current view" in reason
@@ -131,8 +130,8 @@ def test_staleness_is_checked_before_the_model_output():
 
 
 def test_no_data_and_hold_are_distinguished():
-    # Different causes: hold means the system told us something, no_data means
-    # it has stopped telling us anything.
+    # They have different causes: hold means the system told us something, and
+    # no_data means it has stopped telling us anything.
     assert call(record(status="blocked", where="left"), 106.5)[0] == node.HOLD
     assert call(record(), 200.0)[0] == node.NO_DATA
 
@@ -143,9 +142,9 @@ def test_no_data_and_hold_are_distinguished():
 
 
 def test_a_contradiction_the_validator_missed_still_holds():
-    # `clear` with an obstacle localised is the exact shape the validator
-    # rejects. A consumer that assumes its upstream is correct fails when it
-    # is not, so this is handled here too.
+    # `clear` with an obstacle localised is exactly what the validator rejects.
+    # A consumer shouldn't assume its upstream is correct, so this is handled
+    # here too.
     decision, reason = call(record(status="clear", where="front_left"), 106.5)
     assert decision == node.HOLD
     assert "contradictory" in reason
@@ -158,7 +157,7 @@ def test_missing_semantics_hold_rather_than_proceed():
 
 
 def test_missing_validation_holds_rather_than_proceeding():
-    # Absent means unproven, not fine.
+    # A missing value is unproven, so it can't be treated as fine.
     rec = record()
     rec["validation"] = {}
     assert call(rec, 106.5)[0] == node.HOLD

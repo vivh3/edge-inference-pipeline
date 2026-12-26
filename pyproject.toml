@@ -7,8 +7,8 @@ name = "edge-perception-pipeline"
 version = "0.1.0.dev0"
 description = "Asynchronous multimodal perception pipeline with latest-frame admission for constrained robotics compute"
 requires-python = ">=3.10"
-# The runtime core is intentionally stdlib-only so it installs on the Jetson
-# without a dependency fight and runs from a fresh clone on any machine.
+# The runtime core is deliberately stdlib-only, so it installs on the Jetson
+# without dependency problems and runs from a fresh clone on any machine.
 dependencies = []
 
 [project.optional-dependencies]

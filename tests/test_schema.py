@@ -1,4 +1,4 @@
-"""The output contract. Every branch of the failure taxonomy is pinned here."""
+"""The output contract, with a test for every branch of the failure taxonomy."""
 
 import pytest
 
@@ -86,12 +86,12 @@ def test_confidence_field_is_stripped_not_published():
 
 
 def test_object_wrapped_in_a_list_is_recovered_by_extraction():
-    """Documented behaviour, not an accident.
+    """An answer wrapped in a list is accepted on purpose.
 
     The extractor scans for the first balanced top-level object, so a model
-    that wraps its answer in a list still yields a usable result. The fact that
-    extraction was needed is recorded, so the prompt problem stays visible in
-    the extraction rate.
+    that wraps its answer in a list still gives a usable result. The need for
+    extraction is recorded, so the prompt problem stays visible in the
+    extraction rate.
     """
     semantic, report = validate('[{"path_status": "clear", "obstacle_location": "none"}]')
     assert report.ok

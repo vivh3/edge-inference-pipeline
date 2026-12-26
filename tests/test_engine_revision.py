@@ -1,4 +1,4 @@
-"""Pinning the model revision. A branch name is not a version."""
+"""Pinning the model revision, since a branch name can move."""
 
 import sys
 import types

@@ -1,8 +1,8 @@
 """Reading the INA3221 rails out of sysfs.
 
 Written against the layout on a Jetson Orin Nano Super, JetPack 6.2 / L4T
-36.4.3: hwmon reports bus voltage and current on separate channels, and the
-rails are nested rather than disjoint.
+36.4.3, where hwmon reports bus voltage and current on separate channels and
+the rails are nested.
 """
 
 from telemetry import metrics
@@ -76,15 +76,15 @@ def test_non_ina3221_hwmon_devices_are_ignored(tmp_path):
 
 
 def test_absent_sysfs_reads_as_empty_rather_than_zero_watts(tmp_path):
-    # Off-target (laptop, CI) there are no rails. An empty list is honest;
-    # a 0.0 W reading would look like a measurement.
+    # Off-target (laptop, CI) there are no rails. The list should be empty,
+    # because a 0.0 W reading would look like a measurement.
     assert metrics._power_rails(str(tmp_path / "nothing-here")) == []
 
 
 def test_available_memory_is_read_and_is_not_memfree(tmp_path, monkeypatch):
-    # MemAvailable, not MemFree: reading several GB of weights fills the page
-    # cache, which is not free but is reclaimable, so MemFree would report a
-    # shortage that is not real.
+    # MemFree would report a shortage that isn't real, because reading several
+    # GB of weights fills the page cache, which isn't free but can be
+    # reclaimed. MemAvailable accounts for that.
     meminfo = tmp_path / "meminfo"
     meminfo.write_text(
         "MemTotal:        7802112 kB\nMemFree:          460800 kB\n"

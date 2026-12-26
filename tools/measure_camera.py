@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Measure what the camera actually delivers, not what it claims.
+"""Measure what the camera actually delivers.
 
-Gate 1, step 6. A cheap USB webcam does not hold 30 fps: exposure lengthens in
-low light, the driver drops frames, USB bandwidth caps the format. Drop rate
-here is computed against frames that actually arrived, so the real arrival
-rate has to be measured first. Computing against a nominal 30 would fabricate
-drops that never happened.
+Gate 1, step 6. A cheap USB webcam doesn't hold 30 fps: exposure lengthens in
+low light, the driver drops frames, and USB bandwidth caps the format. Drop
+rate here is computed against frames that actually arrived, so the real arrival
+rate has to be measured first. Using a nominal 30 would invent drops that never
+happened.
 
     python3 tools/measure_camera.py --seconds 30
     python3 tools/measure_camera.py --seconds 30 --device 0 --width 640 --height 480
@@ -86,14 +86,14 @@ def main() -> int:
     intervals = [b - a for a, b in zip(stamps, stamps[1:])]
     span = stamps[-1] - stamps[0]
     # Frames arriving more than 1.5 of this camera's own inter-frame periods
-    # apart: the driver skipped one. Worth knowing, because those gaps are
-    # camera-side staleness no admission policy can undo.
+    # apart, meaning the driver skipped one. These gaps are camera-side
+    # staleness that no admission policy can undo.
     #
-    # The threshold is the measured median, not the requested period. A camera
-    # steadily delivering half the rate it was asked for has a rate problem,
-    # not a gap problem, and measuring gaps against the request would report
-    # every single interval as a gap and say nothing about dropouts. The rate
-    # mismatch is already reported, on its own, as requested vs effective fps.
+    # The threshold uses the measured median. A camera steadily delivering half
+    # the rate it was asked for has a rate problem, and measuring gaps against
+    # the requested period would report every interval as a gap and say nothing
+    # about dropouts. The rate mismatch is already reported separately, as
+    # requested vs effective fps.
     median = percentile(intervals, 50)
     gap_threshold = 1.5 * median
     gaps = [i for i in intervals if i > gap_threshold]
@@ -103,8 +103,8 @@ def main() -> int:
         "clock": CLOCK_NAME,
         "wall_clock_start": started,
         "requested_fps": args.fps_hint,
-        # What the driver agreed to, read back after opening. The request
-        # above is a claim; this is what the camera is actually doing.
+        # What the driver agreed to, read back after opening, since it may
+        # differ from the request above.
         "negotiated": getattr(source, "negotiated", None),
         "sample_seconds": round(span, 3),
         "frames": len(stamps),

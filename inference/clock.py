@@ -1,18 +1,17 @@
 """Single clock source for the whole pipeline.
 
-Every timestamp that is ever subtracted from another timestamp comes from
-`monotonic()`.  Wall-clock time is recorded once per published record, for
-human readability only, and is never used in a duration.
+Every timestamp used in a duration comes from `monotonic()`. Wall-clock time is
+recorded once per published record for people to read and is never used in a
+duration.
 
-Why: the system clock is subject to NTP slew and step corrections.  A step
-correction in the middle of an inference silently corrupts a latency
-measurement and can produce a negative duration.  CLOCK_MONOTONIC never
-jumps, so a duration computed from it is always meaningful.
+The system clock is subject to NTP slew and step corrections. A step during an
+inference would silently corrupt a latency measurement and could make it
+negative. CLOCK_MONOTONIC never jumps, so durations computed from it are always
+meaningful.
 
-`time.monotonic()` in CPython on Linux is CLOCK_MONOTONIC.  If a stage of
-this pipeline is ever reimplemented in C++ or as a ROS 2 node, use
-CLOCK_MONOTONIC / the ROS 2 steady clock respectively so the same epoch is
-shared end to end.
+`time.monotonic()` in CPython on Linux is CLOCK_MONOTONIC. If a stage of this
+pipeline is ever reimplemented in C++ or as a ROS 2 node, use CLOCK_MONOTONIC
+or the ROS 2 steady clock respectively, so the same epoch is shared end to end.
 """
 
 from __future__ import annotations

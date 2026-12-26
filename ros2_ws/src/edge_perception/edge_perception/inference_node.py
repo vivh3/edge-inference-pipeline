@@ -1,27 +1,25 @@
 """inference_node: run the pipeline on subscribed frames, publish the contract.
 
-A thin wrapper, like `capture_node`. The admission policy, the engine, the
-validation and the telemetry all live in `inference/` and `telemetry/`
-unchanged; this node converts messages and nothing else.
+Like `capture_node`, this is a thin wrapper that only converts messages. The
+admission policy, engine, validation and telemetry all live in `inference/` and
+`telemetry/` unchanged.
 
-**Two losses, two names.** Frames can now disappear twice over. The middleware
-drops them before this node ever sees them -- measured at about 28% with a
-subscriber doing nothing, on a board that cannot deserialise 30 x 921,600
-bytes per second -- and the admission policy drops them on purpose once they
-arrive. Reporting one number would attribute the middleware's losses to a
-design decision. Gaps in `frame_id` recover the first, and
-`telemetry.Metrics` already counts the second.
+**Losses are counted in two places.** The middleware drops some frames before
+this node sees them, measured at about 28% with a subscriber doing nothing, on
+a board that can't deserialise 30 x 921,600 bytes per second. The admission
+policy then drops others on purpose once they arrive. A single number would
+blame the middleware's losses on a design decision. Gaps in `frame_id` give the
+first count, and `telemetry.Metrics` already keeps the second.
 
 **The subscriber QoS must match the publisher's BEST_EFFORT.** A RELIABLE
-subscriber does not merely lose frames against a BEST_EFFORT publisher, it
-never connects at all, and the node sits silently receiving nothing while
-every process involved looks healthy.
+subscriber never connects to a BEST_EFFORT publisher at all, and the node would
+silently receive nothing while every process involved looks healthy.
 
-**The callback stays bounded.** `Pipeline.submit` offers to the admission
-policy and returns; inference happens on the pipeline's own worker thread.
-Running the model in the subscriber callback would block the executor for
-4.9 s per frame and put the middleware queue back in charge of staleness,
-which is what the admission policy exists to take over.
+**The callback stays bounded.** `Pipeline.submit` offers the frame to the
+admission policy and returns, and inference happens on the pipeline's own
+worker thread. Running the model in the subscriber callback would block the
+executor for 4.9 s per frame and let the middleware queue control staleness,
+which is the admission policy's job.
 """
 
 from __future__ import annotations
@@ -77,8 +75,8 @@ class InferenceNode(Node):
             self.declare_parameter(name, default)
         value = lambda name: self.get_parameter(name).value  # noqa: E731
 
-        # Middleware loss, which the admission policy cannot see because the
-        # frames never reach it. Recovered from gaps in the trusted sequence.
+        # Middleware loss. The admission policy can't see it because the frames
+        # never arrive, so it is recovered from gaps in the trusted sequence.
         self.middleware_lost = 0
         self.received = 0
         self._last_frame_id = None
@@ -117,9 +115,9 @@ class InferenceNode(Node):
         self.pipeline.submit(
             Frame(
                 frame_id=message.frame_id,
-                # The publisher's monotonic reading, not ours. Both processes
-                # share CLOCK_MONOTONIC, so result age spans the whole path
-                # from acquisition rather than from arrival here.
+                # The publisher's monotonic reading. Both processes share
+                # CLOCK_MONOTONIC, so result age covers the whole path from
+                # acquisition instead of starting at arrival here.
                 capture_ts=message.capture_ts_monotonic,
                 payload=to_payload(message.image),
                 width=message.image.width,

@@ -1,34 +1,33 @@
 """capture_node: publish camera frames with the metadata the pipeline trusts.
 
-This node owns message conversion and nothing else. The frame source, the
-sequence numbering and the timestamping all live in `inference/capture.py`
-unchanged, so what runs on the robot is what the tests cover on a laptop.
+This node only does message conversion. The frame source, sequence numbering
+and timestamping all live in `inference/capture.py` unchanged, so the robot
+runs the same code the tests cover on a laptop.
 
-Two decisions are made here, and both have to survive being questioned.
+Two decisions are made here.
 
-**QoS is the sensor-data profile: KEEP_LAST depth 1, BEST_EFFORT, VOLATILE.**
-A stale frame has negative value for this workload, so the middleware should
-discard rather than retransmit, and a subscriber that joins late should not be
-handed a backlog.
+**QoS is the sensor-data profile: KEEP_LAST depth 1, BEST_EFFORT, VOLATILE.** A
+stale frame has negative value for this workload, so the middleware should
+discard it instead of retransmitting, and a subscriber that joins late
+shouldn't be handed a backlog.
 
 That does **not** replace `inference.buffer.LatestFrameBuffer`, for two
-reasons. A single-threaded executor will not deliver a newer message while a
-callback is still running, so under this project's overload the newest frame
-sits in the middleware queue behind work already in progress -- QoS depth 1
-bounds the queue but does not make the delivered frame current. More
-importantly, a frame the middleware discards is discarded without being
-counted. The reported drop rate would then describe only the frames DDS chose
-to deliver, which is the same silent loss as the one-buffer bug found in Gate
-1. The admission policy exists so the decision is explicit and lands in the
-telemetry.
+reasons. First, a single-threaded executor won't deliver a newer message while
+a callback is running, so under this project's overload the newest frame sits
+in the middleware queue behind work in progress. QoS depth 1 bounds the queue
+but doesn't make the delivered frame current. The second reason matters more:
+the middleware doesn't count the frames it discards. The reported drop rate
+would only describe the frames DDS chose to deliver, which is the same silent
+loss as the one-buffer bug found in Gate 1. The admission policy makes the
+decision explicit and records it in the telemetry.
 
-**The monotonic capture time travels in its own field, not in `header.stamp`.**
+**The monotonic capture time has its own field, separate from `header.stamp`.**
 ROS 2's default clock is system time, and durations in this project are always
-differences of CLOCK_MONOTONIC readings, because an NTP step mid-inference
-would otherwise corrupt a latency or make it negative. `header.stamp` is
-filled with the ROS clock for tooling that expects it, and nothing subtracts
-it. ROS 2 also removed `Header.seq`, so `frame_id` has nowhere standard to go
-either; both are why `StampedFrame` exists rather than a bare
+differences of CLOCK_MONOTONIC readings, because an NTP step during an
+inference could corrupt a latency or make it negative. `header.stamp` is filled
+with the ROS clock for tools that expect it, and nothing here uses it in a
+duration. ROS 2 also removed `Header.seq`, so `frame_id` has no standard field
+either. That is why `StampedFrame` is used instead of a bare
 `sensor_msgs/Image`.
 """
 
@@ -53,8 +52,8 @@ PARAMETERS = {
     "backend": "v4l2",
     "buffer_frames": 2,
     "topic": "frames",
-    # A TF frame name, which is what header.frame_id means in ROS. It is not
-    # the capture sequence number; that is StampedFrame.frame_id.
+    # A TF frame name, which is what header.frame_id means in ROS. The capture
+    # sequence number is StampedFrame.frame_id.
     "optical_frame": "camera_optical_frame",
 }
 
@@ -63,16 +62,15 @@ def to_image_msg(payload) -> Image:
     """BGR array -> sensor_msgs/Image, without cv_bridge.
 
     cv_bridge is compiled against a particular numpy, and this project holds
-    numpy below 2.0 so that apt's OpenCV keeps working. Ten lines here is
-    cheaper than a dependency that can break on an unrelated upgrade.
+    numpy below 2.0 so that apt's OpenCV keeps working. Ten lines here cost
+    less than a dependency that can break on an unrelated upgrade.
 
-    `data` is assigned an `array.array` rather than `bytes`, and the
-    difference is 173 ms per frame. rclpy's generated setter for a `uint8[]`
-    field short-circuits on `array.array` and otherwise validates every
-    element in a Python loop under `__debug__` -- 921,600 of them for one
-    640x480 bgr8 frame. Measured on the Jetson: 173.2 ms with `bytes`,
-    against 0.3 ms to publish the result. Serialisation was never the
-    problem.
+    `data` is assigned an `array.array` because using `bytes` costs 173 ms per
+    frame. rclpy's generated setter for a `uint8[]` field returns early for an
+    `array.array` and otherwise validates every element in a Python loop under
+    `__debug__`, and one 640x480 bgr8 frame has 921,600 of them. On the Jetson
+    this measured 173.2 ms with `bytes`, against 0.3 ms to publish the result,
+    so serialisation was never the problem.
     """
     height, width = payload.shape[:2]
     msg = Image()
@@ -116,24 +114,23 @@ class CaptureNode(Node):
             buffer_frames=value("buffer_frames"),
         )
         self._source.open()
-        # What the driver agreed to, not what was asked for. Gate 1 found a
-        # camera silently delivering half its advertised rate, so this belongs
-        # in the log of every run.
+        # What the driver agreed to. Gate 1 found a camera silently delivering
+        # half its advertised rate, so this belongs in the log of every run.
         self.get_logger().info(f"camera negotiated {self._source.negotiated}")
         self._source.start(self.on_frame)
 
     def on_frame(self, frame) -> None:
         """Called on the capture thread. Bounded work only; never blocks.
 
-        The same contract `Pipeline.submit` has: stamp, hand off, return. A
-        capture thread that blocked here would put the camera driver's own
-        buffering back in charge of staleness, which is exactly what the
-        admission policy exists to take over.
+        This is the same contract as `Pipeline.submit`: stamp, hand off,
+        return. If the capture thread blocked here, the camera driver's own
+        buffering would control staleness again, which is the admission
+        policy's job.
         """
-        # rclpy's SIGINT handler invalidates the context before this node's
-        # own shutdown runs, so a frame already in flight on the capture
-        # thread would publish into a dead context and raise. Ctrl-C is a
-        # normal exit, not a stack trace.
+        # rclpy's SIGINT handler invalidates the context before this node's own
+        # shutdown runs, so a frame in flight on the capture thread would
+        # publish into a dead context and raise. Ctrl-C is a normal exit and
+        # shouldn't print a stack trace.
         if not rclpy.ok():
             return
         message = StampedFrame()

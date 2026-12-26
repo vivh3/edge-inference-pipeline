@@ -1,18 +1,18 @@
 """Frozen generation policy.
 
-Held constant across every configuration that is ever compared: baseline,
-optimised, FIFO, latest-frame. One module, so "was anything else different?"
-has a one-file answer.
+Held constant across every configuration being compared: baseline, optimised,
+FIFO and latest-frame. It is all in one module so there is one file to check
+for differences.
 
-Generative latency is dominated by how many tokens come out. A configuration
-that emits a chattier answer looks slower, and that reads as a system effect
-when it is a generation artifact. Fixing the prompt, resolution, output length
-and decoding strategy removes the confound.
+Generative latency depends mostly on how many tokens come out. A configuration
+that gives a longer answer looks slower, which is easy to mistake for a system
+effect. Fixing the prompt, resolution, output length and decoding strategy
+removes that confound.
 
-The guarantee has a limit. GPU execution is not bit-deterministic even under
-greedy decoding with a fixed seed, because reduction orders in fused kernels
-vary. What is controlled here is output length and generation policy, not
-bit-exact output.
+The guarantee has a limit. GPU execution isn't bit-deterministic even with
+greedy decoding and a fixed seed, because reduction orders in fused kernels
+vary. Output length and generation policy are controlled, but the output may
+still differ slightly.
 """
 
 from __future__ import annotations
@@ -21,8 +21,8 @@ from dataclasses import dataclass
 
 __all__ = ["GenerationPolicy", "DEFAULT_POLICY", "PROMPT"]
 
-# Kept short on purpose: a long instruction inflates prefill cost, and prefill
-# is one of the stages the profiling in Gate 3 needs to be able to see.
+# Kept short on purpose. A long instruction makes prefill cost more, and
+# prefill is one of the stages the Gate 3 profiling needs to see.
 PROMPT = (
     "You are a robot's forward-facing camera analyser. "
     "Answer only with a JSON object and nothing else, in this exact form:\n"

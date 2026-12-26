@@ -60,7 +60,7 @@ def drive(pipe, n, fps=200.0, settle=1.0):
 
 
 def test_metadata_is_attached_by_the_wrapper_not_the_model():
-    """The model emits semantics only; identifiers and clocks are ours."""
+    """The model emits semantics only. Identifiers and clocks are ours."""
     engine = ScriptedEngine(
         # A model trying to assert its own frame_id and timestamp.
         ['{"path_status": "clear", "obstacle_location": "none", '
@@ -92,7 +92,7 @@ def test_timestamps_are_ordered_and_durations_are_non_negative():
         assert r.queue_age >= 0
         assert r.inference_latency >= 0
         assert r.post_processing >= 0
-        # The decomposition has to add up, or the three metrics are not comparable.
+        # The parts have to add up, or the three metrics aren't comparable.
         assert r.result_age == pytest.approx(
             r.queue_age + r.inference_latency + r.post_processing, abs=1e-9
         )
@@ -110,7 +110,7 @@ def test_timestamps_are_ordered_and_durations_are_non_negative():
     ],
 )
 def test_every_failure_still_publishes_an_explicit_unknown(response, expected):
-    """A failure is a published outcome, never a silent drop and never a retry."""
+    """A failure is always published, and is never silently dropped or retried."""
     engine = ScriptedEngine([response])
     pipe, metrics, published = build(engine)
     pipe.start(warmup=False)
@@ -162,7 +162,7 @@ def test_capture_is_not_blocked_by_a_slow_engine():
 
 
 def test_latest_frame_bounds_result_age_where_fifo_does_not():
-    """The headline claim, asserted rather than asserted-about."""
+    """Checks the headline claim about result age under each policy."""
     service = 0.08
     ages = {}
     for policy in (LatestFrameBuffer(), UnboundedFifo()):
@@ -173,22 +173,22 @@ def test_latest_frame_bounds_result_age_where_fifo_does_not():
         pipe.stop()
         ages[policy.name] = metrics.summarize().result_age["max"]
 
-    # latest-frame: bounded by ~one service time plus one inter-frame interval
-    # One service time, plus one inter-frame interval, plus slack for a shared
-    # CI runner. The unbounded bound below stays clear of this by 25%.
+    # latest-frame: bounded by about one service time plus one inter-frame
+    # interval, plus slack for a shared CI runner. The unbounded bound below
+    # stays clear of this by 25%.
     assert ages["latest"] < 4 * service
-    # unbounded FIFO: the backlog is the age
+    # unbounded FIFO: result age is the length of the backlog
     assert ages["fifo_unbounded"] > 5 * service
 
 
 def test_bounded_fifo_result_age_is_capped_by_capacity_not_unbounded():
-    """The precise version of the claim: a bounded queue does not grow forever.
+    """A bounded queue doesn't grow forever.
 
-    The bound to expect is (capacity + 1) x service, not capacity x service: a
-    frame admitted to a full queue waits behind `capacity` frames and then pays
-    for its own inference. Two extra service times of slack absorb scheduler
-    jitter without letting an unbounded-style regression through. The unbounded
-    policy reaches several times this under the same conditions.
+    The bound to expect is (capacity + 1) x service, because a frame admitted
+    to a full queue waits behind `capacity` frames and then pays for its own
+    inference. Two extra service times of slack absorb scheduler jitter without
+    letting an unbounded-style regression through. The unbounded policy reaches
+    several times this under the same conditions.
     """
     service, capacity = 0.05, 4
     engine = MockEngine(mean_latency=service, sigma=0.01, seed=5)
@@ -219,7 +219,7 @@ def test_drop_rate_is_computed_against_frames_actually_captured():
 
 
 def test_a_raising_consumer_does_not_stop_the_pipeline():
-    """A consumer is downstream. Its bugs must not stop perception."""
+    """A consumer is downstream, so its bugs must not stop perception."""
     engine = ScriptedEngine(['{"path_status": "clear", "obstacle_location": "none"}'])
     metrics = Metrics("test", sample_resources=False)
 
@@ -240,7 +240,9 @@ def test_a_raising_consumer_does_not_stop_the_pipeline():
 
 
 def test_a_raising_preprocessor_publishes_a_pipeline_error():
-    """Our own bugs are a named failure, not a silent drop or a dead worker."""
+    """Our own bugs get a named failure and don't kill the worker or drop the
+    frame silently.
+    """
 
     class BrokenPreprocessor:
         backend = "broken"
@@ -265,7 +267,9 @@ def test_a_raising_preprocessor_publishes_a_pipeline_error():
 
 
 def test_preprocess_time_is_reported_not_buried_in_queue_age():
-    """Gate 3 needs preprocessing attributable; it falls inside queue age."""
+    """Gate 3 needs preprocessing to be attributable, and it falls inside queue
+    age.
+    """
 
     class SlowPreprocessor:
         backend = "slow"
@@ -291,11 +295,11 @@ def test_preprocess_time_is_reported_not_buried_in_queue_age():
 
 
 def test_the_preprocessor_is_warmed_before_any_frame_is_timed():
-    """The backend import is a startup cost, not a per-frame one.
+    """The backend import is charged to startup and not to the first frame.
 
-    Resolving the backend imports OpenCV, which takes seconds on a Jetson.
-    Left to the first run() it lands inside that frame's measured duration:
-    2.709s against a steady-state 0.004s on real hardware.
+    Resolving the backend imports OpenCV, which takes seconds on a Jetson. If
+    that is left to the first run(), it counts in that frame's measured
+    duration: 2.709s against a steady-state 0.004s on real hardware.
     """
     engine = MockEngine(mean_latency=0.01, seed=1)
     pipe, _, _ = build(engine)

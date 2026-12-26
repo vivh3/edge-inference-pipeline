@@ -1,4 +1,4 @@
-"""Admission policies. The behavioural difference between them is the project."""
+"""Admission policies and how they behave differently under overload."""
 
 from inference.buffer import (
     Admission,

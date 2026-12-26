@@ -1,12 +1,12 @@
 """Preprocessing: bring every frame to the one fixed input form the model sees.
 
-Timed as its own stage because it is a plausible bottleneck. On a Jetson,
-resize plus colour conversion plus a host-to-device copy can cost tens of
-milliseconds per frame, and if that dominates, the fix has nothing to do with
-the model.
+It is timed as its own stage because it could plausibly be the bottleneck. On a
+Jetson, resize plus colour conversion plus a host-to-device copy can cost tens
+of milliseconds per frame, and if that dominated, the fix would have nothing to
+do with the model.
 
-The backend resolves lazily, so the core, the tests and the overload
-simulation all run with no OpenCV, no Pillow and no camera.
+The backend resolves lazily, so the core, the tests and the overload simulation
+all run without OpenCV, Pillow or a camera.
 """
 
 from __future__ import annotations
@@ -31,9 +31,9 @@ class Preprocessor:
     """Resize to the frozen resolution and hand the model a consistent input.
 
     `backend="auto"` picks OpenCV, then PIL, then a passthrough for the
-    synthetic payloads the simulation uses. Whichever is used is recorded on
-    every result: a measurement taken with one backend is not comparable to
-    one taken with another.
+    synthetic payloads the simulation uses. The backend used is recorded on
+    every result, because measurements taken with different backends aren't
+    comparable.
     """
 
     def __init__(
@@ -75,13 +75,12 @@ class Preprocessor:
         """Resolve the backend before any frame is timed.
 
         `_resolve` imports OpenCV, which takes about 2.7 s on a Jetson reading
-        from an SD card. Left to the first `run`, that one-time library load
-        lands inside a per-frame duration: the first published record reported
-        2.709 s of preprocessing against a steady-state 0.004 s, and the
-        outlier was mistaken for a real cost for most of an evening.
+        from an SD card. If that is left to the first `run`, the one-time
+        library load is counted in a per-frame duration. The first published
+        record reported 2.709 s of preprocessing against a steady-state 0.004
+        s, and I mistook the outlier for a real cost for most of an evening.
 
-        The engine's warmup runs are discarded for the same reason. This is
-        the same cost, in a stage that was not getting the same treatment.
+        The engine's warmup runs are discarded for the same reason.
         """
         return self._resolve()
 
@@ -90,11 +89,11 @@ class Preprocessor:
     def run(self, payload: Any) -> PreprocessResult:
         """Resize to the frozen resolution. Reports the backend actually used.
 
-        Per call, not the backend resolved at startup. A payload the resolved
-        backend cannot handle falls through unresized, and labelling that
+        The backend is reported per call, because a payload the resolved
+        backend can't handle falls through unresized, and labelling that
         "opencv" would silently break the frozen-resolution guarantee.
-        "passthrough" on a real frame means the image was never resized: a
-        bug, not a fallback.
+        "passthrough" on a real frame means the image was never resized, which
+        is a bug.
         """
         start = monotonic()
         size = (self.policy.image_width, self.policy.image_height)
@@ -103,9 +102,9 @@ class Preprocessor:
         image = payload
 
         if resolved == "opencv" and _looks_like_array(payload):
-            # OpenCV hands back BGR; the model expects RGB. Getting this
-            # wrong still runs and still answers, just worse: a silent failure
-            # that reads as a bad model.
+            # OpenCV returns BGR and the model expects RGB. Getting this wrong
+            # still runs and still gives answers, but worse ones, so it would
+            # look like a bad model.
             image = self._cv2.resize(payload, size, interpolation=self._cv2.INTER_AREA)
             image = self._cv2.cvtColor(image, self._cv2.COLOR_BGR2RGB)
             used = "opencv"
@@ -121,6 +120,6 @@ def _looks_like_array(payload: Any) -> bool:
 
 
 def _is_pil_image(payload: Any) -> bool:
-    # numpy arrays also have .resize, so duck-typing on that alone sends an
-    # array down the Pillow path and raises on .convert().
+    # numpy arrays also have .resize, so checking for that alone would send an
+    # array down the Pillow path and raise on .convert().
     return hasattr(payload, "convert") and hasattr(payload, "resize")

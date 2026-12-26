@@ -2,22 +2,22 @@
 # Unattended sustained-load run: start it, walk away, read the artifacts later.
 #
 # The measurement is twelve minutes of steady state and the interesting failure
-# modes are slow ones, so sitting in front of four terminals is a poor use of
-# the time. This starts the graph, waits for the first published record before
-# the clock starts (the model takes ~100 s to load, and the budget row is about
-# steady state, not startup), stops everything cleanly, and commits the result.
+# modes are slow ones, so it isn't worth sitting in front of four terminals.
+# This starts the graph, waits for the first published record before the clock
+# starts (the model takes ~100 s to load, and the budget row is about steady
+# state), stops everything cleanly, and commits the result.
 #
 #   tools/run_sustained.sh [--minutes 12] [--push]
 #
-# tegrastats is NOT started here: it needs sudo, and an unattended script that
-# waits on a password prompt is worse than one that does less. Start it
-# yourself before running this, and stop it afterwards:
+# tegrastats is NOT started here, because it needs sudo and an unattended script
+# shouldn't wait on a password prompt. Start it yourself before running this,
+# and stop it afterwards:
 #
 #   sudo tegrastats --interval 1000 --logfile /tmp/tegrastats-sustained.log
 #   sudo tegrastats --stop
 #
-# Leaving it running past the end is harmless: the summariser splits busy from
-# idle, so trailing idle samples only make the brackets clearer.
+# It does no harm to leave it running past the end. The summariser splits busy
+# from idle, so trailing idle samples only make the boundaries clearer.
 
 set -u -o pipefail
 
@@ -54,7 +54,7 @@ stop_nodes() {
         wait "$pid" 2>/dev/null || true
     done
 }
-# Ctrl-C or a kill should still shut the nodes down, so an aborted run does not
+# Ctrl-C or a kill should still shut the nodes down, so an aborted run doesn't
 # leave three processes holding the camera and 5 GB of GPU.
 trap 'echo; echo "interrupted, stopping nodes"; stop_nodes; exit 130' INT TERM
 
@@ -68,15 +68,15 @@ python3 -m edge_perception.inference_node --ros-args -p use_mock_engine:=false \
     > "$LOGS/inference_node.log" 2>&1 &
 PIDS+=($!)
 
-# Wait for the first record rather than a fixed sleep: weight loading took 78 s
-# one run and 101 s another, and timing from launch would put startup inside
-# the measurement by a different amount each time.
+# Wait for the first record because a fixed sleep wouldn't be reliable: weight
+# loading took 78 s one run and 101 s another, and timing from launch would put
+# a different amount of startup inside the measurement each time.
 echo "== waiting for the first published record (model load takes ~100 s)"
 CSV="$OUT/results.csv"
 for _ in $(seq 1 600); do
     # Header plus at least one row.
     if [ -f "$CSV" ] && [ "$(wc -l < "$CSV")" -gt 1 ]; then break; fi
-    # A node that died takes the run with it; no point waiting out the timeout.
+    # A node that died takes the run with it, so don't wait out the timeout.
     for pid in "${PIDS[@]}"; do
         if ! kill -0 "$pid" 2>/dev/null; then
             echo "a node exited before publishing; see $LOGS" >&2

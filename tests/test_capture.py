@@ -1,4 +1,4 @@
-"""Webcam capture. What the driver agrees to is not what was requested."""
+"""Webcam capture, where the driver may not agree to what was requested."""
 
 import sys
 import types
@@ -75,10 +75,10 @@ def mjpg_640x480(buffers=2):
 
 def test_the_driver_gets_more_than_one_capture_buffer(cv2_returning):
     # With exactly one buffer the application holds the only one while it
-    # works, the sensor's next frame has nowhere to go, and the driver
-    # discards it: measured at exactly half rate on real hardware, at every
-    # resolution. Those frames vanish before a frame_id is ever stamped, so no
-    # drop rate downstream can account for them.
+    # works, so the sensor's next frame has nowhere to go and the driver
+    # discards it. On real hardware this measured at exactly half rate at every
+    # resolution. Those frames vanish before a frame_id is stamped, so no drop
+    # rate downstream can account for them.
     cap = cv2_returning(mjpg_640x480())
     WebcamSource().open()
     requested = dict(cap.calls)[BUFFERSIZE]

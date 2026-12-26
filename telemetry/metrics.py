@@ -1,31 +1,31 @@
 """Telemetry: the latency metrics, the rates, and resource sampling.
 
-Durations are reported separately because an average of the wrong one hides
-the behaviour that matters:
+Durations are reported separately, because averaging the wrong one hides the
+behaviour that matters:
 
   queue age         capture -> inference start. Waiting, plus this frame's
-                    preprocessing. Where the admission policy shows up.
-  preprocess        broken out of queue age so it stays attributable.
+                    preprocessing. Shows the effect of the admission policy.
+  preprocess        also reported on its own so it can be attributed.
   inference latency inference start -> result complete. Model execution.
-                    Should be roughly invariant to the admission policy.
+                    Should be roughly the same under every admission policy.
   post-processing   result complete -> publish. Validation and serialisation,
-                    kept separate so "the bottleneck was JSON parsing, not the
-                    model" is a conclusion the data can support.
-  result age        capture -> publish. Primary: the only one a consumer
-                    actually experiences.
+                    kept separate so the data could support a conclusion like
+                    "the bottleneck was JSON parsing, not the model".
+  result age        capture -> publish. The primary metric, and the only one a
+                    consumer experiences.
 
-Rates: drop rate is dropped / captured, against frames that actually arrived
-rather than a nominal 30 fps. Invalid-output rate is broken out by failure
-kind, because "8% invalid" and "8% timeouts" need different fixes.
+Drop rate is dropped / captured, using the frames that actually arrived and
+not a nominal 30 fps. Invalid-output rate is broken out by failure kind,
+because "8% invalid" and "8% timeouts" need different fixes.
 
-Frames admitted is not reported. Under latest-frame a frame can be admitted
-and then evicted before it runs, so the count means something different per
-policy and is not comparable across them. Captured, dropped and published are
+Frames admitted isn't reported. Under latest-frame a frame can be admitted and
+then evicted before it runs, so the count means something different for each
+policy and can't be compared across them. Captured, dropped and published are
 unambiguous, and `dropped + published` accounts for every captured frame bar
 the one in flight.
 
-Queue depth is not reported either: in a one-slot buffer it is 0 or 1 and
-carries no information.
+Queue depth isn't reported either, because in a one-slot buffer it is always 0
+or 1.
 """
 
 from __future__ import annotations
@@ -48,7 +48,9 @@ __all__ = [
 
 
 def percentile(values: List[float], q: float) -> float:
-    """Nearest-rank percentile. No numpy: the runtime core stays stdlib-only."""
+    """Nearest-rank percentile. Doesn't use numpy, to keep the runtime core
+    stdlib-only.
+    """
     if not values:
         return float("nan")
     import math
@@ -79,7 +81,7 @@ class ResultRow:
     path_status: str
     obstacle_location: str
     rss_mb: float = 0.0
-    # On a Jetson this is the number that matters, not rss_mb. See
+    # On a Jetson this is the number that matters, more than rss_mb. See
     # read_system_available_bytes.
     system_available_mb: float = 0.0
     power_w: float = 0.0
@@ -112,15 +114,14 @@ class Summary:
 
 
 # Below this many samples, nearest-rank p99 picks rank ceil(0.99n) == n, which
-# is the maximum. Reporting it as "p99" names the single slowest result a tail
-# statistic, and one scheduler hiccup becomes the headline. Under heavy
-# overload a run publishes few results by design, so this is the normal case
-# here rather than an edge one.
+# is the maximum. Reporting that as "p99" would turn the single slowest result,
+# or one scheduler hiccup, into a tail statistic. Under heavy overload a run
+# publishes few results by design, so this is the normal case here.
 _P99_MIN_SAMPLES = 100
 
 
 def _stats(values: List[float]) -> Dict[str, Optional[float]]:
-    # None, not NaN: bare NaN is not valid JSON and json.dump emits it anyway.
+    # None because bare NaN isn't valid JSON, and json.dump emits it anyway.
     if not values:
         return {"n": 0, "mean": None, "p50": None, "p90": None, "max": None}
     out = {
@@ -143,8 +144,8 @@ def _stats(values: List[float]) -> Dict[str, Optional[float]]:
 def read_rss_bytes() -> int:
     """Resident set size of this process, from /proc. 0 if unavailable.
 
-    RSS badly understates footprint on a Jetson. CUDA allocations live in the
-    pool the CPU shares but are not mapped into the process, so they never
+    RSS badly understates footprint on a Jetson. CUDA allocations come from the
+    pool the CPU shares but aren't mapped into the process, so they never
     appear here. Loading a 2.2B model at float16 moved RSS by 1.3 GB while
     system available memory fell by 6.4 GB. Read this next to
     read_system_available_bytes, and quote that one for headroom.
@@ -162,12 +163,12 @@ def read_rss_bytes() -> int:
 def read_system_available_bytes() -> int:
     """MemAvailable from /proc/meminfo. 0 if unavailable.
 
-    MemAvailable, not MemFree: reading several GB of weights off disk fills
-    the page cache, which is not free but is reclaimable, and MemFree would
-    report a shortage that does not exist.
+    MemFree would report a shortage that doesn't exist, because reading several
+    GB of weights off disk fills the page cache, which isn't free but can be
+    reclaimed.
 
-    This is the headroom figure on a board whose GPU and CPU share one pool.
-    It counts the model's device memory, which process RSS does not.
+    This is the headroom figure on a board whose GPU and CPU share one pool. It
+    counts the model's device memory, which process RSS doesn't.
     """
     try:
         with open("/proc/meminfo") as fh:
@@ -180,16 +181,16 @@ def read_system_available_bytes() -> int:
 
 
 # The Jetson's INA3221 monitor is exposed through hwmon, which reports bus
-# voltage (mV) and current (mA) on separate channels and leaves the
-# multiplication to the caller. There is no power channel to read.
+# voltage (mV) and current (mA) on separate channels. There is no power
+# channel, so the caller multiplies them.
 _HWMON_ROOT = "/sys/class/hwmon"
 _INA3221_NAME = "ina3221"
 
-# The rails overlap. On an Orin Nano, VDD_CPU_GPU_CV and VDD_SOC sit
-# downstream of VDD_IN. Summing all three counts the same current twice;
-# summing the children alone read 2.5 W against an actual 4.4 W at idle. So
-# the input rail is reported by itself, and the sum is a fallback for boards
-# that expose no input rail.
+# The rails overlap. On an Orin Nano, VDD_CPU_GPU_CV and VDD_SOC sit downstream
+# of VDD_IN. Summing all three counts the same current twice, and summing the
+# children alone read 2.5 W against an actual 4.4 W at idle. So the input rail
+# is reported by itself, and the sum is a fallback for boards that expose no
+# input rail.
 _INPUT_RAIL_LABELS = ("vdd_in", "vdd_sys", "pom_5v_in")
 
 
@@ -222,7 +223,8 @@ def _power_rails(root: str = _HWMON_ROOT) -> List[Tuple[str, float]]:
             milliamps = _read_int(os.path.join(hwmon, "curr%s_input" % channel))
             if millivolts is None or milliamps is None:
                 # e.g. "sum of shunt voltages", a voltage channel with no
-                # current channel. Not a rail, so not a power reading.
+                # current channel. It isn't a rail, so it can't give a power
+                # reading.
                 continue
             label = _read_text(label_path) or os.path.basename(label_path)
             rails.append((label, millivolts * milliamps / 1_000_000.0))
@@ -267,9 +269,10 @@ class Metrics:
         self.extracted_count = 0
         self.peak_rss = 0
         self.power_samples: List[float] = []
-        # Resource reads touch /proc and /sys. Doing that per result puts two
-        # syscall-heavy reads on the worker thread between frames, which show
-        # up as queue age on the next one. Sample on an interval instead.
+        # Resource reads touch /proc and /sys. Doing that for every result
+        # would put two syscall-heavy reads on the worker thread between
+        # frames, which would show up as queue age on the next one, so sample
+        # on an interval.
         self.sample_interval = 1.0
         self._last_sample_ts = -1e9
         self._last_rss = 0
@@ -375,7 +378,7 @@ class Metrics:
             frames_captured=captured,
             frames_dropped=dropped,
             results_published=published,
-            # Against frames actually captured, never against a nominal rate.
+            # Uses the frames actually captured, never a nominal rate.
             drop_rate=(dropped / captured) if captured else 0.0,
             invalid_output_rate=(invalid / published) if published else 0.0,
             extraction_rate=(extracted / published) if published else 0.0,
@@ -388,7 +391,8 @@ class Metrics:
             post_processing=_stats([r.post_processing for r in rows]),
             result_age=_stats([r.result_age for r in rows]),
             peak_rss_mb=peak_rss / 1e6,
-            # The low-water mark, because headroom is about the worst moment.
+            # The low-water mark, because headroom matters most at the worst
+            # moment.
             min_system_available_mb=(min_available / 1e6) if min_available else None,
             mean_power_w=(sum(power) / len(power)) if power else 0.0,
             wall_clock_start=self.start_wall,
@@ -396,7 +400,9 @@ class Metrics:
         )
 
     def inter_frame_intervals(self) -> List[float]:
-        """Measured camera arrival intervals. Nominal 30 fps is a claim, not data."""
+        """Measured camera arrival intervals, since the nominal 30 fps can't be
+        relied on.
+        """
         with self._lock:
             return list(self.capture_intervals)
 
