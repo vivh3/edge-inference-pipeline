@@ -194,7 +194,7 @@ what would have to exist before output like this could move an actuator.
 ## How this was built
 
 I designed the system, ran every measurement on a Jetson Orin Nano Super and
-wrote the analysis, using Claude Code as a coding assistant.
+wrote the analysis. I used an AI assistant for coding.
 
 ## Licence
 
