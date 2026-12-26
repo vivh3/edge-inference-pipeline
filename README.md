@@ -9,7 +9,11 @@ system is permanently overloaded by a factor of 183. This project is about how
 to handle that: which frames to use, how old each answer is by the time it
 arrives, and what to report when the model gets it wrong.
 
-https://github.com/user-attachments/assets/32bd4b1f-f9e8-415e-b143-26a3918eb061
+
+
+https://github.com/user-attachments/assets/b4b473a6-65df-4e0b-8e6d-5207fb173c17
+
+
 
 The live camera is at the top, and each line below it is one answer.
 `if queued (calc.)` is calculated from the real publish times; there is no
